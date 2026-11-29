@@ -63,3 +63,8 @@ __pycache__/
 *.pyc
 *.npy
 .venv*/
+
+# skills & local agents
+.agent/
+.agents/
+SKILL.md

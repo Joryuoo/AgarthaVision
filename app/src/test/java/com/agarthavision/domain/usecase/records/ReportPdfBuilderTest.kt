@@ -11,6 +11,7 @@ import com.agarthavision.domain.model.ReportPatient
 import com.agarthavision.domain.model.ReportPdfDocument
 import com.agarthavision.domain.model.ReportPdfHeader
 import com.agarthavision.domain.model.ReportPdfSpeciesRow
+import com.agarthavision.domain.model.ReportVerificationConfig
 import com.agarthavision.domain.model.Sample
 import com.agarthavision.domain.model.SampleStatus
 import com.agarthavision.domain.model.Session
@@ -146,6 +147,7 @@ class ReportPdfBuilderTest {
                 generatedAt = generatedAt,
                 totalEggsConfirmed = TOTAL_EGGS_CONFIRMED,
                 positiveSpecies = listOf("Ascaris lumbricoides", "Trichuris trichiura"),
+                verificationUrl = "https://agarthan-admin.vercel.app/verify/report?id=report-1",
             ),
             speciesRows = listOf(
                 ReportPdfSpeciesRow(
@@ -355,6 +357,60 @@ class ReportPdfBuilderTest {
     }
 
     @Test
+    fun `build with includeSampleImages true reflects species-corrected WRONG_CLASS finding in appendix`() {
+        val builder = ReportPdfBuilder()
+        val metadata = ReportMetadata(
+            reportId = "report-edited",
+            session = Session(
+                id = "session-edited",
+                userId = "u1",
+                deviceId = "d1",
+                startedAt = 0L,
+                patientId = "p1",
+                label = "Smear Edited",
+            ),
+            patient = reportPatient(),
+            generatedBy = "u1",
+            generatedByName = "Tech",
+            generatedAt = Instant.now(),
+            totalSamples = 1,
+            totalEggsConfirmed = 1,
+            positiveSpecies = listOf("Trichuris trichiura"),
+            lpfPerSpecies = mapOf("Trichuris trichiura" to LpfDensity(min = 1, max = 1)),
+        )
+        val samples = listOf(sampleFixture("s1", sessionId = "session-edited"))
+        val detectionsBySample = mapOf(
+            "s1" to listOf(
+                Detection(
+                    id = "det-edited",
+                    sampleId = "s1",
+                    classLabel = "Ascaris lumbricoides",
+                    confidence = SAMPLE_CONFIDENCE,
+                    bboxX = SAMPLE_BBOX_X,
+                    bboxY = SAMPLE_BBOX_Y,
+                    bboxW = SAMPLE_BBOX_W,
+                    bboxH = SAMPLE_BBOX_H,
+                    verdict = DetectionVerdict.WRONG_CLASS,
+                    expertClass = "Trichuris trichiura",
+                ),
+            ),
+        )
+
+        val doc = builder.build(
+            metadata = metadata,
+            samples = samples,
+            detectionsBySample = detectionsBySample,
+            config = ReportConfig(includeSampleImages = true),
+        )
+
+        assertEquals(1, doc.speciesRows.size)
+        assertEquals("Trichuris trichiura", doc.speciesRows[0].speciesDisplayName)
+        assertEquals(1, doc.appendixSamples.size)
+        assertEquals(1, doc.appendixSamples[0].eggCount)
+        assertEquals("Trichuris trichiura", doc.appendixSamples[0].findingsSummary)
+    }
+
+    @Test
     fun `build derives organization from email or respects explicit organization override`() {
         val builder = ReportPdfBuilder()
         val metadata = ReportMetadata(
@@ -450,5 +506,38 @@ class ReportPdfBuilderTest {
             detectionsBySample = emptyMap(),
         )
         assertEquals(ParasiteBurdenLevel.LOW, docFew.speciesRows.first().burdenLevel)
+    }
+
+    @Test
+    fun `custom verificationConfig baseUrl is reflected in session report header verificationUrl`() {
+        val customConfig = ReportVerificationConfig(baseUrl = "https://staging.agartha.ph/verify")
+        val customBuilder = ReportPdfBuilder(verificationConfig = customConfig)
+        val generatedAt = Instant.ofEpochSecond(1762344000L)
+        val metadata = ReportMetadata(
+            reportId = "rep-custom-1",
+            session = Session(
+                id = "session-custom-1",
+                userId = "user-1",
+                deviceId = "dev-1",
+                startedAt = SESSION_STARTED_AT,
+                patientId = SESSION_PATIENT_ID,
+                label = null,
+            ),
+            patient = reportPatient(),
+            generatedBy = "user-1",
+            generatedByName = "Dr. Medtech",
+            generatedAt = generatedAt,
+            totalSamples = 1,
+            totalEggsConfirmed = 0,
+            positiveSpecies = emptyList(),
+            lpfPerSpecies = emptyMap(),
+        )
+
+        val doc = customBuilder.build(metadata = metadata, samples = emptyList(), detectionsBySample = emptyMap())
+
+        assertEquals(
+            "https://staging.agartha.ph/verify?id=rep-custom-1",
+            doc.header.verificationUrl,
+        )
     }
 }
