@@ -61,6 +61,7 @@ class CaptureViewModelTest {
         whenever(it.status).thenReturn(networkStatus)
     }
     private val captureFieldUseCase: CaptureFieldUseCase = mock()
+    private val deleteQueueItems: com.agarthavision.domain.usecase.verify.DeleteQueueItemsUseCase = mock()
 
     /** Publishes a frame stamped at the current [now]. */
     private fun publishFrame(bytes: ByteArray = ByteArray(4)): ByteArray {
@@ -75,6 +76,7 @@ class CaptureViewModelTest {
         networkMonitor,
         captureFieldUseCase,
         clock,
+        deleteQueueItems,
     )
 
     private fun makeActiveState(): SessionState.Active {
@@ -245,6 +247,42 @@ class CaptureViewModelTest {
             vm.onPhotoViewerDismissed()
 
             assertNull(vm.state.value.viewedPhoto)
+        }
+
+    @Test
+    fun `onPhotoDiscarded deletes the viewed sample and closes the viewer`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            whenever(deleteQueueItems(setOf("sample-1")))
+                .thenReturn(Result.success(com.agarthavision.domain.usecase.verify.DeleteSummary(1, 0)))
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+            vm.onCapturePreviewOpened("sample-1")
+
+            vm.onPhotoDiscarded()
+            advanceUntilIdle()
+
+            org.mockito.kotlin.verify(deleteQueueItems)(setOf("sample-1"))
+            assertNull(vm.state.value.viewedPhoto)
+        }
+
+    @Test
+    fun `onPhotoDiscarded keeps the viewer open and reports the error on failure`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            whenever(deleteQueueItems(setOf("sample-1")))
+                .thenReturn(Result.failure(IllegalStateException("disk full")))
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+            vm.onCapturePreviewOpened("sample-1")
+
+            vm.onPhotoDiscarded()
+            advanceUntilIdle()
+
+            assertNotNull(vm.state.value.viewedPhoto)
+            assertEquals("disk full", vm.state.value.errorMessage)
         }
 
     @Test

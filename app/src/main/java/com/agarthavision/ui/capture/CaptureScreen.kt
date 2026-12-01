@@ -492,6 +492,7 @@ fun CaptureScreen(
         PhotoViewerOverlay(
             imageModel = photo.jpegBytes,
             onDismiss = viewModel::onPhotoViewerDismissed,
+            onDiscard = viewModel::onPhotoDiscarded,
         )
     }
 }

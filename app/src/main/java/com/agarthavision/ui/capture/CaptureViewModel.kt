@@ -11,6 +11,7 @@ import com.agarthavision.core.util.ElapsedClock
 import com.agarthavision.data.repository.FlaggedFrameStore
 import com.agarthavision.domain.model.FlaggedFrame
 import com.agarthavision.domain.usecase.capture.CaptureFieldUseCase
+import com.agarthavision.domain.usecase.verify.DeleteQueueItemsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +48,7 @@ import javax.inject.Inject
  * See CONTEXT.md.
  */
 @HiltViewModel
+@Suppress("LongParameterList") // Hilt-injected collaborators; each is a distinct dependency.
 class CaptureViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val flaggedFrameStore: FlaggedFrameStore,
@@ -54,6 +56,7 @@ class CaptureViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val captureFieldUseCase: CaptureFieldUseCase,
     private val clock: ElapsedClock,
+    private val deleteQueueItems: DeleteQueueItemsUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CaptureState())
@@ -131,6 +134,28 @@ class CaptureViewModel @Inject constructor(
 
     fun onPhotoViewerDismissed() {
         _state.update { it.copy(viewedPhoto = null) }
+    }
+
+    /**
+     * Discards the photo open in the viewer, after the screen's confirm dialog. Goes through
+     * [DeleteQueueItemsUseCase], so an unreviewed frame is removed outright and anything already
+     * verified is tombstoned, the same as deleting it from the queue. The viewer closes only on
+     * success; a failure leaves the photo open and surfaces the error.
+     */
+    fun onPhotoDiscarded() {
+        val photo = _state.value.viewedPhoto ?: return
+        viewModelScope.launch {
+            deleteQueueItems(setOf(photo.sampleId)).fold(
+                onSuccess = {
+                    _state.update {
+                        if (it.viewedPhoto?.sampleId == photo.sampleId) it.copy(viewedPhoto = null) else it
+                    }
+                },
+                onFailure = { throwable ->
+                    _state.update { it.copy(errorMessage = throwable.message ?: "Could not discard the photo.") }
+                },
+            )
+        }
     }
 
     /**
