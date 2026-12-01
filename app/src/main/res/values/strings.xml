@@ -402,7 +402,6 @@
     <string name="capture_photo_discard_title">Discard this photo?</string>
     <string name="capture_photo_discard_body">This removes the photo you just took from the session. You can capture it again.</string>
     <string name="capture_photo_discard_confirm">Discard</string>
-    <string name="capture_photo_discard_keep">Keep photo</string>
     <plurals name="capture_frames_awaiting_review">
         <item quantity="one">%d frame awaiting review</item>
         <item quantity="other">%d frames awaiting review</item>

@@ -155,6 +155,9 @@ internal fun PhotoViewerOverlay(
             AlertDialog(
                 onDismissRequest = { confirmingDiscard = false },
                 shape = DialogShape,
+                containerColor = AgarthaTheme.colors.surfaceHigh,
+                titleContentColor = AgarthaTheme.colors.textPrimary,
+                textContentColor = AgarthaTheme.colors.textPrimary,
                 title = { Text(stringResource(R.string.capture_photo_discard_title)) },
                 text = { Text(stringResource(R.string.capture_photo_discard_body)) },
                 confirmButton = {
@@ -172,7 +175,7 @@ internal fun PhotoViewerOverlay(
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmingDiscard = false }) {
-                        Text(stringResource(R.string.capture_photo_discard_keep))
+                        Text(stringResource(R.string.verify_cancel))
                     }
                 },
             )
