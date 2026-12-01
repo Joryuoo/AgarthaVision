@@ -144,12 +144,15 @@ internal fun Shutter(
         modifier = Modifier
             .size(ShutterSize)
             .shadow(28.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.25f))
-            .background(Color.White, CircleShape)
+            .border(4.dp, Color.White, CircleShape)
             .semantics {
                 contentDescription = description
                 role = Role.Button
             }
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            // The gap between ring and disc is what makes it read as a camera shutter.
+            .padding(8.dp)
+            .background(Color.White, CircleShape),
     )
 }
 
