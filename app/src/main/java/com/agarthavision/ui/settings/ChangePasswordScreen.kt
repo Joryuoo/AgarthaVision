@@ -78,7 +78,7 @@ import com.agarthavision.ui.components.HumanCheckCallbacks
 import com.agarthavision.ui.components.HumanCheckWidget
 import com.agarthavision.ui.components.ResizeForKeyboard
 import com.agarthavision.ui.icons.AgarthaIcons
-import com.agarthavision.ui.icons.ArrowBack
+import com.agarthavision.ui.icons.ArrowBackIosNew
 import com.agarthavision.ui.icons.Check
 import com.agarthavision.ui.icons.CheckCircle
 import com.agarthavision.ui.icons.Error
@@ -194,10 +194,10 @@ private fun ChangePasswordHeader(
             .drawBehind {
                 // Decor ring bleeding off the top-right corner.
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.08f),
-                    radius = 130.dp.toPx(),
+                    color = Color.White.copy(alpha = 0.07f),
+                    radius = 113.dp.toPx(),
                     center = Offset(345.dp.toPx(), 20.dp.toPx()),
-                    style = Stroke(width = 2.dp.toPx()),
+                    style = Stroke(width = 34.dp.toPx()),
                 )
             }
             .padding(top = topInset + 28.dp, start = 20.dp, end = 20.dp, bottom = 56.dp),
@@ -211,7 +211,7 @@ private fun ChangePasswordHeader(
             color = Color.White,
             fontSize = 28.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.56).sp,
+            letterSpacing = 0.sp,
         )
         if (subtitle != null) {
             Spacer(Modifier.height(4.dp))
@@ -243,7 +243,7 @@ private fun HeaderBackButton(onBack: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = AgarthaIcons.ArrowBack,
+                imageVector = AgarthaIcons.ArrowBackIosNew,
                 contentDescription = stringResource(R.string.nav_back),
                 tint = Color.White,
                 modifier = Modifier.size(22.dp),
@@ -409,7 +409,7 @@ private fun ColumnScope.ChangedSheetBody(onDone: () -> Unit) {
             color = colors.textPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.2).sp,
+            letterSpacing = 0.sp,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))

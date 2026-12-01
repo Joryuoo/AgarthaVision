@@ -78,7 +78,6 @@ import com.agarthavision.ui.components.HumanCheckCallbacks
 import com.agarthavision.ui.components.HumanCheckWidget
 import com.agarthavision.ui.components.ResizeForKeyboard
 import com.agarthavision.ui.icons.AgarthaIcons
-import com.agarthavision.ui.icons.ArrowBack
 import com.agarthavision.ui.icons.Check
 import com.agarthavision.ui.icons.CheckCircle
 import com.agarthavision.ui.icons.Error

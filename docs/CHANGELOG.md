@@ -22,7 +22,7 @@ Verify any entry with `git log --oneline --reverse`.
   strength rules are unchanged.
 - **Feedback.** Inline errors with an icon, a gold offline notice, and a "Password updated" done
   state. Changing a password behaves exactly as before.
-- **Icons.** `ArrowBack`, `Visibility`, `VisibilityOff`, `Error` and `WifiOff` join `AgarthaIcons`.
+- **Icons.** `Visibility`, `VisibilityOff`, `Error` and `WifiOff` join `AgarthaIcons`.
 
 ---
 
