@@ -355,6 +355,21 @@ class GeneratePatientReportUseCaseTest {
     }
 
     @Test
+    fun `CIT logo defaults off and follows each generated patient report configuration`() = runTest {
+        val renderer = PrFakePdfRenderer()
+        val useCase = standardUseCase(renderer = renderer)
+
+        useCase("patient-1").getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("patient-1", config = ReportConfig(includeCitLogo = true)).getOrThrow()
+        assertEquals(true, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("patient-1", config = ReportConfig(includeCitLogo = false)).getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+    }
+
+    @Test
     fun `config includeSampleImages builds pooled appendix samples across sessions in pdf`() = runTest {
         val renderer = PrFakePdfRenderer()
         val useCase = standardUseCase(renderer = renderer)

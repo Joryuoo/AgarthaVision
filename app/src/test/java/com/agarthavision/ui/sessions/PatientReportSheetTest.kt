@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -71,6 +73,47 @@ class PatientReportSheetTest {
             ),
             verifiedSampleCount = verifiedCount,
         )
+    }
+
+    @Test
+    fun `CIT logo is off by default and changing it protects patient report options`() {
+        var sheetState by mutableStateOf(
+            PatientReportSheetState(
+                candidates = listOf(makeCandidate("s1", "Session #1", verifiedCount = 10)),
+                selectedSessionIds = setOf("s1"),
+            ),
+        )
+
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                PatientReportSheet(
+                    sheet = sheetState,
+                    onDismiss = {},
+                    onDateRangeSelected = { _, _ -> },
+                    onSelectAll = {},
+                    onToggleSession = {},
+                    onConfigChange = { sheetState = sheetState.copy(config = it) },
+                    onGenerate = {},
+                )
+            }
+        }
+
+        assertFalse(sheetState.config.includeCitLogo)
+        assertFalse(sheetState.hasUnsavedChanges)
+        composeRule.onNodeWithText("Include CIT logo").performScrollTo().assertIsDisplayed()
+        val logoSwitch = composeRule.onNodeWithTag(ReportSheetTestTags.INCLUDE_CIT_LOGO_SWITCH)
+        logoSwitch.assertIsOff().performClick().assertIsOn()
+        assertEquals(ReportConfig(includeCitLogo = true), sheetState.config)
+        assertTrue(sheetState.hasUnsavedChanges)
+
+        composeRule.onNodeWithTag(ReportSheetTestTags.HEADER_CLOSE_BUTTON).performClick()
+        composeRule.onNodeWithTag(ReportSheetTestTags.DISCARD_DIALOG).assertIsDisplayed()
+        composeRule.onNodeWithTag(ReportSheetTestTags.DISCARD_DIALOG_DISMISS).performClick()
+        assertTrue(sheetState.config.includeCitLogo)
+
+        logoSwitch.performScrollTo().performClick().assertIsOff()
+        assertFalse(sheetState.config.includeCitLogo)
+        assertFalse(sheetState.hasUnsavedChanges)
     }
 
     @Test

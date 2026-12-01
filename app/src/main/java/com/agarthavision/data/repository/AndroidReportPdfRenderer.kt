@@ -55,6 +55,7 @@ class AndroidReportPdfRenderer @Inject constructor(
                     patientName = document.header.patientName,
                     sessionOrScopeLabel = document.header.sessionLabel ?: document.header.sessionId,
                     organizationName = document.header.organizationName,
+                    includeCitLogo = document.header.includeCitLogo,
                     footerParams = RedesignedFooterParams(
                         reportId = document.header.reportId,
                         pageNumber = pageNumber,
@@ -74,7 +75,12 @@ class AndroidReportPdfRenderer @Inject constructor(
     }
 
     private fun drawSummaryPage(canvas: Canvas, document: ReportPdfDocument, totalPages: Int) {
-        val letterheadBottom = PdfChrome.drawLetterhead(context, canvas, document.header.organizationName)
+        val letterheadBottom = PdfChrome.drawLetterhead(
+            context,
+            canvas,
+            document.header.organizationName,
+            includeCitLogo = document.header.includeCitLogo,
+        )
 
         val subtitle = if (document.appendixSamples.isNotEmpty()) {
             context.getString(R.string.report_pdf_subtitle_with_appendix, PAGE_OFFSET_APPENDIX)

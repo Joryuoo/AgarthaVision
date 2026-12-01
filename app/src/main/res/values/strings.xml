@@ -533,6 +533,7 @@
     <string name="report_option_section_title">REPORT OPTIONS</string>
     <string name="report_option_include_images">Include sample images</string>
     <string name="report_option_include_images_subtitle">Add captured images to the PDF</string>
+    <string name="report_option_include_cit_logo">Include CIT logo</string>
     <string name="report_option_patient_name">Patient name</string>
     <string name="report_option_patient_name_subtitle">Choose how the name appears in the report.</string>
     <string name="report_option_name_show">Show</string>

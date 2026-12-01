@@ -434,6 +434,8 @@ internal fun PatientReportSheetContent(
                 ReportOptionsSection(
                     includeImages = sheet.config.includeSampleImages,
                     onIncludeImagesChange = { onConfigChange(sheet.config.copy(includeSampleImages = it)) },
+                    includeCitLogo = sheet.config.includeCitLogo,
+                    onIncludeCitLogoChange = { onConfigChange(sheet.config.copy(includeCitLogo = it)) },
                     patientNameOption = sheet.config.patientNameOption,
                     onPatientNameOptionChange = { onConfigChange(sheet.config.copy(patientNameOption = it)) },
                     patientNamePreview = patientNamePreview,

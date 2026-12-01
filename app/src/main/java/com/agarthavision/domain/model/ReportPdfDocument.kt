@@ -42,6 +42,7 @@ data class ReportPdfHeader(
     val includeSampleImages: Boolean = false,
     val totalPages: Int = 1,
     val verificationUrl: String? = null,
+    val includeCitLogo: Boolean = false,
 )
 
 /**
