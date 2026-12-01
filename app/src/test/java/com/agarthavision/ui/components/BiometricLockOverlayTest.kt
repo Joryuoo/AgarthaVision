@@ -175,13 +175,33 @@ class BiometricLockOverlayTest {
         }
 
         composeRule.onNodeWithTag(BiometricLockTestTags.OVERLAY).assertIsDisplayed()
-        composeRule.onNodeWithText("AgarthaVision is Locked").assertIsDisplayed()
+        composeRule.onNodeWithText("AgarthaVision is locked").assertIsDisplayed()
+        composeRule.onNodeWithTag(BiometricLockTestTags.UNLOCK_BUTTON).assertIsDisplayed()
 
         darkTheme = true
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(BiometricLockTestTags.OVERLAY).assertIsDisplayed()
-        composeRule.onNodeWithText("AgarthaVision is Locked").assertIsDisplayed()
+        composeRule.onNodeWithText("AgarthaVision is locked").assertIsDisplayed()
+        composeRule.onNodeWithTag(BiometricLockTestTags.UNLOCK_BUTTON).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w320dp-h568dp", fontScale = 2.0f)
+    fun `unlock button stays reachable on a small phone with large font`() {
+        var unlockClicked = 0
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                BiometricLockHost(isLocked = true, onUnlockClick = { unlockClicked++ }) {
+                    Text("Hidden screen")
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag(BiometricLockTestTags.UNLOCK_BUTTON)
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, unlockClicked)
     }
 }
 
