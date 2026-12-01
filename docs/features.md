@@ -28,7 +28,9 @@ as working.
 - **Change password** from Settings (14zcqntjph9): current password, new, confirm. Online only;
   offline the screen says so and the button is disabled. The current password is checked first,
   and a wrong one is refused on its field. This phone stays signed in and local data is
-  untouched; other devices need the new password. `ui/settings/ChangePasswordScreen.kt`,
+  untouched; other devices need the new password. A live strength meter and tips advise on the
+  new password but never block it; the server still decides. `ui/settings/ChangePasswordScreen.kt`,
+  `ui/settings/PasswordStrength.kt`,
   `domain/usecase/auth/ChangePasswordUseCase.kt`,
   `data/repository/SupabaseAuthRepository.kt::changePassword`.
 - **Human check on sign-in** (14zcqntnqxf). Sign-in and the password change send a Cloudflare

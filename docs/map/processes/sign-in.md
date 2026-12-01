@@ -1,8 +1,8 @@
 ---
 type: process
 status: verified
-verified: 2026-11-17
-commit: 3c5ef316
+verified: 2026-12-01
+commit: 8284ed25
 ---
 
 # sign-in
@@ -144,7 +144,18 @@ the medtech changes it from Settings.
 5. **This phone stays signed in.** The re-sign-in replaced its session with a fresh one for the
    same account, and Supabase keeps the session that made the change. The cached identity is
    untouched, so every owner-scoped query and the unsynced push queue carry on as before.
-6. **Other sign-ins end.** Supabase revokes every other session of the account on a password
+6. **Strength advice, not a gate.** `ChangePasswordUiState::strength`
+   (`ui/settings/PasswordStrength.kt::passwordStrength`) rates the new password live as the
+   medtech types: the meter and the three tips (8 characters, letters and numbers, different
+   from the current one) are shown under the field by `ChangePasswordParts.kt::StrengthAdvice`.
+   It is advice only and never touches `canSubmit` or `withFieldErrors`; the server still
+   decides whether the password is strong enough (`WEAK`).
+7. **What the screen shows.** The header carries the signed-in medtech's email
+   (`ChangePasswordUiState::email`, from `ObserveLocalIdentityUseCase`) and the sheet below it
+   holds the offline notice, the three fields with inline errors, the failure notice, the
+   human check and the button. After a change the same screen turns into "Password updated"
+   with a Done button.
+8. **Other sign-ins end.** Supabase revokes every other session of the account on a password
    change. Other phones and the Admin Console then need the new password; another phone goes
    through the refusal above, removing its synced data and keeping its unsynced work.
 

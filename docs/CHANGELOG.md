@@ -11,6 +11,21 @@ Verify any entry with `git log --oneline --reverse`.
 
 ---
 
+## feature/change-password-redesign — Change password gets the new look · 2026-12-01
+
+### Redesign the Change password screen, look and feedback only · `14zcqnu123n`
+
+- **Layout.** A maroon header (back button, title, the signed-in email) over a rounded sheet,
+  mirroring the sign-in screen; the form scrolls with the keyboard open and at large font sizes.
+- **Live strength advice.** A four-segment meter and three tips under the new password, from
+  `ui/settings/PasswordStrength.kt`. Advice only: submitting, the field checks and the server's
+  strength rules are unchanged.
+- **Feedback.** Inline errors with an icon, a gold offline notice, and a "Password updated" done
+  state. Changing a password behaves exactly as before.
+- **Icons.** `ArrowBack`, `Visibility`, `VisibilityOff`, `Error` and `WifiOff` join `AgarthaIcons`.
+
+---
+
 ## fix/require-medtech-name — a medtech's name must be required, so no profile can exist without one · 2026-11-19
 
 ### Require non-empty full_name across database, Room schema, and authorship notes · `14zcqntx3v6`

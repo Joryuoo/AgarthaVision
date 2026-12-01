@@ -2,66 +2,96 @@ package com.agarthavision.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.agarthavision.R
 import com.agarthavision.ui.components.AgarthaButton
-import com.agarthavision.ui.components.BackArrow
 import com.agarthavision.ui.components.HumanCheckCallbacks
 import com.agarthavision.ui.components.HumanCheckWidget
 import com.agarthavision.ui.components.ResizeForKeyboard
+import com.agarthavision.ui.icons.AgarthaIcons
+import com.agarthavision.ui.icons.ArrowBack
+import com.agarthavision.ui.icons.Check
+import com.agarthavision.ui.icons.CheckCircle
+import com.agarthavision.ui.icons.Error
+import com.agarthavision.ui.icons.Visibility
+import com.agarthavision.ui.icons.VisibilityOff
+import com.agarthavision.ui.icons.WifiOff
 import com.agarthavision.ui.theme.AgarthaTheme
-import com.agarthavision.ui.theme.Spacing
+import com.agarthavision.ui.theme.AppColors
 
 // Turnstile's action for this surface: 1–32 letters, digits, `_` or `-`.
 private const val HUMAN_CHECK_ACTION = "app_change_password"
+private val SHEET_OVERLAP = 28.dp
+private val SHEET_GAP = 18.dp
 
 /** Actions [ChangePasswordContent] dispatches back to the [ChangePasswordViewModel]. */
 data class ChangePasswordActions(
@@ -109,130 +139,228 @@ internal fun ChangePasswordContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = AgarthaTheme.colors
-    Column(
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .imePadding(),
     ) {
-        ChangePasswordAppBar(onBack = actions.onBack)
+        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val headerHeight = with(density) { headerHeightPx.toDp() }
+        val sheetMinHeight = (maxHeight - headerHeight + SHEET_OVERLAP).coerceAtLeast(0.dp)
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (state.isChanged) {
-                ChangedPanel(onDone = actions.onBack)
-            } else {
-                ChangePasswordForm(state = state, actions = actions)
+            ChangePasswordHeader(
+                state = state,
+                onBack = actions.onBack,
+                topInset = statusBarTop,
+                modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
+            )
+            ChangePasswordSheet(minHeight = sheetMinHeight) {
+                if (state.isChanged) {
+                    ChangedSheetBody(onDone = actions.onBack)
+                } else {
+                    ChangePasswordFormBody(state = state, actions = actions)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ChangePasswordAppBar(onBack: () -> Unit) {
+private fun ChangePasswordHeader(
+    state: ChangePasswordUiState,
+    onBack: () -> Unit,
+    topInset: Dp,
+    modifier: Modifier = Modifier,
+) {
     val colors = AgarthaTheme.colors
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+    val subtitle = if (state.isChanged) {
+        stringResource(R.string.change_password_done_header_subtitle)
+    } else {
+        state.email
+    }
+    Column(
+        modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = Spacing.xs, end = Spacing.sm, top = 14.dp, bottom = 12.dp),
+            .clipToBounds()
+            .background(if (colors.isDark) AppColors.MaroonPressed else AppColors.Maroon)
+            .drawBehind {
+                // Decor ring bleeding off the top-right corner.
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.08f),
+                    radius = 130.dp.toPx(),
+                    center = Offset(345.dp.toPx(), 20.dp.toPx()),
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+            }
+            .padding(top = topInset + 28.dp, start = 20.dp, end = 20.dp, bottom = 56.dp),
     ) {
-        BackArrow(onBack = onBack)
+        HeaderBackButton(onBack = onBack)
+        Spacer(Modifier.height(16.dp))
         Text(
-            text = stringResource(R.string.change_password_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = if (colors.isDark) Color.White else Color.Black,
-            modifier = Modifier.padding(start = Spacing.sm),
+            text = stringResource(
+                if (state.isChanged) R.string.change_password_done_header_title else R.string.change_password_title,
+            ),
+            color = Color.White,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.56).sp,
         )
+        if (subtitle != null) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                color = Color.White.copy(alpha = 0.82f),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
+/** A 40dp frosted circle inside a 48dp touch target. */
 @Composable
-private fun ChangePasswordForm(state: ChangePasswordUiState, actions: ChangePasswordActions) {
+private fun HeaderBackButton(onBack: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .offset(x = (-4).dp)
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onBack),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(Color.White.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = AgarthaIcons.ArrowBack,
+                contentDescription = stringResource(R.string.nav_back),
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+/** The rounded sheet that overlaps the header's bottom edge, holding [content]. */
+@Composable
+private fun ChangePasswordSheet(minHeight: Dp, content: @Composable ColumnScope.() -> Unit) {
     val colors = AgarthaTheme.colors
-    Text(
-        text = stringResource(R.string.change_password_intro),
-        color = colors.textSecondary,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+    Column(
+        modifier = Modifier
+            // Pull the sheet up so it overlaps the header's bottom edge.
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val overlap = SHEET_OVERLAP.roundToPx()
+                layout(placeable.width, placeable.height - overlap) {
+                    placeable.place(0, -overlap)
+                }
+            }
+            .widthIn(max = 480.dp)
+            .fillMaxWidth()
+            .heightIn(min = minHeight)
+            .background(colors.background, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+            // IME inset already includes the nav-bar area, so exclude it to avoid double-counting.
+            .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
+            .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+        content = content,
     )
-    Spacer(Modifier.height(16.dp))
+}
 
-    if (state.isOffline) {
-        NoticeBox(
-            text = stringResource(R.string.change_password_offline_notice),
-            danger = false,
-            modifier = Modifier.testTag(CHANGE_PASSWORD_OFFLINE_TAG),
-        )
-        Spacer(Modifier.height(16.dp))
-    }
-
-    PasswordField(
-        label = stringResource(R.string.change_password_current_label),
-        value = state.currentPassword,
-        onValueChange = actions.onCurrentPasswordChanged,
-        error = state.currentError?.let { fieldErrorText(it, null) },
-    )
-    Spacer(Modifier.height(14.dp))
-    PasswordField(
-        label = stringResource(R.string.change_password_new_label),
-        value = state.newPassword,
-        onValueChange = actions.onNewPasswordChanged,
-        error = state.newError?.let { fieldErrorText(it, state.weakPasswordDetail) },
-    )
-    Spacer(Modifier.height(14.dp))
-    PasswordField(
-        label = stringResource(R.string.change_password_confirm_label),
-        value = state.confirmPassword,
-        onValueChange = actions.onConfirmPasswordChanged,
-        error = state.confirmError?.let { fieldErrorText(it, null) },
-        onDone = actions.onSubmit,
-    )
-
-    state.failure?.let { failure ->
-        Spacer(Modifier.height(16.dp))
-        NoticeBox(
-            text = stringResource(
-                when (failure) {
-                    ChangePasswordFailure.NO_CONNECTION -> R.string.change_password_failed_offline
-                    ChangePasswordFailure.UNCONFIRMED -> R.string.change_password_failed_unconfirmed
-                    ChangePasswordFailure.HUMAN_CHECK_REJECTED -> R.string.change_password_failed_human_check
-                    ChangePasswordFailure.FAILED -> R.string.change_password_failed
-                },
-            ),
-            danger = true,
-        )
-    }
-
-    if (state.humanCheck.required && !state.isChanged) {
-        Spacer(Modifier.height(16.dp))
-        HumanCheckWidget(
-            action = HUMAN_CHECK_ACTION,
-            state = state.humanCheck,
-            callbacks = actions.humanCheck,
-        )
-    }
-
-    Spacer(Modifier.height(22.dp))
-    AgarthaButton(
-        onClick = actions.onSubmit,
-        enabled = state.canSubmit,
+@Composable
+private fun ColumnScope.ChangePasswordFormBody(state: ChangePasswordUiState, actions: ChangePasswordActions) {
+    val colors = AgarthaTheme.colors
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag(CHANGE_PASSWORD_SUBMIT_TAG),
+            .padding(bottom = SHEET_GAP),
+        verticalArrangement = Arrangement.spacedBy(SHEET_GAP),
     ) {
-        if (state.isSubmitting) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                color = colors.onBrandFill,
-                strokeWidth = 2.dp,
+        if (state.isOffline) {
+            OfflineNotice(modifier = Modifier.testTag(CHANGE_PASSWORD_OFFLINE_TAG))
+        }
+        PasswordField(
+            label = stringResource(R.string.change_password_current_label),
+            value = state.currentPassword,
+            onValueChange = actions.onCurrentPasswordChanged,
+            error = state.currentError?.let { fieldErrorText(it, null) },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            PasswordField(
+                label = stringResource(R.string.change_password_new_label),
+                value = state.newPassword,
+                onValueChange = actions.onNewPasswordChanged,
+                error = state.newError?.let { fieldErrorText(it, state.weakPasswordDetail) },
             )
-        } else {
-            Text(stringResource(R.string.change_password_submit))
+            StrengthAdvice(strength = state.strength)
+        }
+        PasswordField(
+            label = stringResource(R.string.change_password_confirm_label),
+            value = state.confirmPassword,
+            onValueChange = actions.onConfirmPasswordChanged,
+            error = state.confirmError?.let { fieldErrorText(it, null) },
+            placeholder = stringResource(R.string.change_password_confirm_placeholder),
+            onDone = actions.onSubmit,
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(SHEET_GAP),
+    ) {
+        state.failure?.let { failure ->
+            NoticeBox(
+                text = stringResource(
+                    when (failure) {
+                        ChangePasswordFailure.NO_CONNECTION -> R.string.change_password_failed_offline
+                        ChangePasswordFailure.UNCONFIRMED -> R.string.change_password_failed_unconfirmed
+                        ChangePasswordFailure.HUMAN_CHECK_REJECTED -> R.string.change_password_failed_human_check
+                        ChangePasswordFailure.FAILED -> R.string.change_password_failed
+                    },
+                ),
+            )
+        }
+
+        if (state.humanCheck.required && !state.isChanged) {
+            HumanCheckWidget(
+                action = HUMAN_CHECK_ACTION,
+                state = state.humanCheck,
+                callbacks = actions.humanCheck,
+            )
+        }
+
+        AgarthaButton(
+            onClick = actions.onSubmit,
+            enabled = state.canSubmit,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .testTag(CHANGE_PASSWORD_SUBMIT_TAG),
+        ) {
+            if (state.isSubmitting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = colors.onBrandFill,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.change_password_submit),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -248,27 +376,41 @@ private fun fieldErrorText(error: PasswordFieldError, weakDetail: String?): Stri
 }
 
 @Composable
-private fun ChangedPanel(onDone: () -> Unit) {
+private fun ColumnScope.ChangedSheetBody(onDone: () -> Unit) {
     val colors = AgarthaTheme.colors
+    val tint = colors.success.copy(alpha = 0.12f)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag(CHANGE_PASSWORD_DONE_TAG)
-            .padding(top = 24.dp),
+            .padding(bottom = SHEET_GAP),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(
-            imageVector = Icons.Outlined.CheckCircle,
-            contentDescription = null,
-            tint = colors.successText,
-            modifier = Modifier.size(48.dp),
-        )
         Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier.size(104.dp).background(tint, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier.size(74.dp).background(tint, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AgarthaIcons.Check,
+                    contentDescription = null,
+                    tint = colors.successText,
+                    modifier = Modifier.size(44.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(24.dp))
         Text(
             text = stringResource(R.string.change_password_done_title),
             color = colors.textPrimary,
-            fontSize = 18.sp,
+            fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.2).sp,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -276,97 +418,23 @@ private fun ChangedPanel(onDone: () -> Unit) {
             color = colors.textSecondary,
             fontSize = 14.sp,
             lineHeight = 20.sp,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(24.dp))
-        AgarthaButton(onClick = onDone, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.change_password_done))
-        }
     }
-}
-
-@Composable
-private fun NoticeBox(text: String, danger: Boolean, modifier: Modifier = Modifier) {
-    val colors = AgarthaTheme.colors
-    val tint = if (danger) colors.dangerTint else colors.warningTint
-    val edge = if (danger) colors.danger else colors.warning
-    val ink = if (danger) colors.dangerText else colors.warningText
-    Box(
-        modifier = modifier
+    AgarthaButton(
+        onClick = onDone,
+        modifier = Modifier
             .fillMaxWidth()
-            .background(tint, RoundedCornerShape(12.dp))
-            .border(1.dp, edge, RoundedCornerShape(12.dp))
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .height(54.dp),
     ) {
-        Text(text = text, color = ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
-    }
-}
-
-/**
- * A labelled password field with a show/hide toggle, styled like the login form's fields. The
- * keyboard offers Next, or Done when [onDone] is given (the last field submits the form).
- */
-@Composable
-private fun PasswordField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    error: String?,
-    onDone: (() -> Unit)? = null,
-) {
-    val colors = AgarthaTheme.colors
-    var visible by remember { mutableStateOf(false) }
-    var isFocused by remember { mutableStateOf(false) }
-    val borderColor = when {
-        error != null -> colors.danger
-        isFocused -> colors.accent
-        else -> colors.borderStrong
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = label, color = colors.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { isFocused = it.isFocused },
-            textStyle = TextStyle(color = colors.textPrimary, fontSize = 15.sp),
-            singleLine = true,
-            visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next,
-            ),
-            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-            cursorBrush = SolidColor(colors.accent),
-            decorationBox = { innerTextField ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (error != null) colors.dangerTint else colors.surface, RoundedCornerShape(12.dp))
-                        .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-                        .padding(start = 16.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.weight(1f).padding(vertical = 13.dp)) { innerTextField() }
-                    IconButton(onClick = { visible = !visible }) {
-                        Icon(
-                            imageVector = if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                            contentDescription = stringResource(
-                                if (visible) R.string.change_password_hide else R.string.change_password_show,
-                            ),
-                            tint = colors.textSecondary,
-                        )
-                    }
-                }
-            },
+        Text(
+            text = stringResource(R.string.change_password_done),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.SemiBold,
         )
-        if (error != null) {
-            Text(text = error, color = colors.danger, fontSize = 12.sp, lineHeight = 16.sp)
-        }
     }
 }
 
-/** Test tags for [ChangePasswordContent]. */
 const val CHANGE_PASSWORD_OFFLINE_TAG = "change_password_offline"
 const val CHANGE_PASSWORD_SUBMIT_TAG = "change_password_submit"
 const val CHANGE_PASSWORD_DONE_TAG = "change_password_done"
