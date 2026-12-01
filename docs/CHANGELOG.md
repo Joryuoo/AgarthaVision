@@ -17,7 +17,7 @@ Verify any entry with `git log --oneline --reverse`.
 
 - **Layout.** A maroon header (back button, title, the signed-in email) over a rounded sheet,
   mirroring the sign-in screen; the form scrolls with the keyboard open and at large font sizes.
-- **Live strength advice.** A four-segment meter and three tips under the new password, from
+- **Live strength advice.** A four-segment meter and five tips under the new password (length, lowercase and uppercase, number, symbol, different), from
   `ui/settings/PasswordStrength.kt`. Advice only: submitting, the field checks and the server's
   strength rules are unchanged.
 - **Feedback.** Inline errors with an icon, a gold offline notice, and a "Password updated" done

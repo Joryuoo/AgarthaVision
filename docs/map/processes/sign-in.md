@@ -146,8 +146,8 @@ the medtech changes it from Settings.
    untouched, so every owner-scoped query and the unsynced push queue carry on as before.
 6. **Strength advice, not a gate.** `ChangePasswordUiState::strength`
    (`ui/settings/PasswordStrength.kt::passwordStrength`) rates the new password live as the
-   medtech types: the meter and the three tips (8 characters, letters and numbers, different
-   from the current one) are shown under the field by `ChangePasswordParts.kt::StrengthAdvice`.
+   medtech types: the meter and the five tips (8 characters, lowercase and uppercase, a number, a
+   symbol, different from the current one; the character rules mirror the provider's own message) are shown under the field by `ChangePasswordParts.kt::StrengthAdvice`.
    It is advice only and never touches `canSubmit` or `withFieldErrors`; the server still
    decides whether the password is strong enough (`WEAK`).
 7. **What the screen shows.** The header carries the signed-in medtech's email

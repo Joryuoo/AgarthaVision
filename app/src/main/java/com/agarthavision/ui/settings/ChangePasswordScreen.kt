@@ -39,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,8 +53,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -139,35 +136,21 @@ internal fun ChangePasswordContent(
     modifier: Modifier = Modifier,
 ) {
     val colors = AgarthaTheme.colors
-    val density = LocalDensity.current
-    var headerHeightPx by remember { mutableIntStateOf(0) }
-    BoxWithConstraints(
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The header stays put; only the sheet below it scrolls.
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
             .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val headerHeight = with(density) { headerHeightPx.toDp() }
-        val sheetMinHeight = (maxHeight - headerHeight + SHEET_OVERLAP).coerceAtLeast(0.dp)
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            ChangePasswordHeader(
-                state = state,
-                onBack = actions.onBack,
-                topInset = statusBarTop,
-                modifier = Modifier.onSizeChanged { headerHeightPx = it.height },
-            )
-            ChangePasswordSheet(minHeight = sheetMinHeight) {
-                if (state.isChanged) {
-                    ChangedSheetBody(onDone = actions.onBack)
-                } else {
-                    ChangePasswordFormBody(state = state, actions = actions)
-                }
+        ChangePasswordHeader(state = state, onBack = actions.onBack, topInset = statusBarTop)
+        ChangePasswordSheet(modifier = Modifier.weight(1f)) {
+            if (state.isChanged) {
+                ChangedSheetBody(onDone = actions.onBack)
+            } else {
+                ChangePasswordFormBody(state = state, actions = actions)
             }
         }
     }
@@ -252,30 +235,44 @@ private fun HeaderBackButton(onBack: () -> Unit) {
     }
 }
 
-/** The rounded sheet that overlaps the header's bottom edge, holding [content]. */
+/**
+ * The rounded sheet that overlaps the header's bottom edge, holding [content]. It is the only part
+ * of the screen that scrolls; on a tall screen the content spreads to fill it.
+ */
 @Composable
-private fun ChangePasswordSheet(minHeight: Dp, content: @Composable ColumnScope.() -> Unit) {
+private fun ChangePasswordSheet(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = AgarthaTheme.colors
-    Column(
-        modifier = Modifier
-            // Pull the sheet up so it overlaps the header's bottom edge.
+    BoxWithConstraints(
+        modifier = modifier
+            // Pull the sheet up so it overlaps the header's bottom edge, keeping its own bottom edge put.
             .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints)
                 val overlap = SHEET_OVERLAP.roundToPx()
+                val placeable = measurable.measure(
+                    constraints.copy(
+                        minHeight = constraints.minHeight + overlap,
+                        maxHeight = constraints.maxHeight + overlap,
+                    ),
+                )
                 layout(placeable.width, placeable.height - overlap) {
                     placeable.place(0, -overlap)
                 }
             }
             .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .heightIn(min = minHeight)
             .background(colors.background, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             // IME inset already includes the nav-bar area, so exclude it to avoid double-counting.
-            .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime))
-            .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        content = content,
-    )
+            .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            content = content,
+        )
+    }
 }
 
 @Composable

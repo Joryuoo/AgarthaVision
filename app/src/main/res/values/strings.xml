@@ -930,7 +930,9 @@
     <string name="change_password_strength_good">Good</string>
     <string name="change_password_strength_strong">Strong</string>
     <string name="change_password_tip_length">At least 8 characters</string>
-    <string name="change_password_tip_mix">A mix of letters and numbers</string>
+    <string name="change_password_tip_case">Both lowercase and uppercase letters</string>
+    <string name="change_password_tip_number">At least one number</string>
+    <string name="change_password_tip_symbol">At least one symbol, such as ! @ # $</string>
     <string name="change_password_tip_different">Different from your current password</string>
     <string name="change_password_tip_met">Requirement met</string>
     <string name="change_password_tip_not_met">Requirement not met</string>

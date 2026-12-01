@@ -143,7 +143,9 @@ internal fun StrengthAdvice(strength: PasswordStrength) {
         StrengthMeter(level = strength.level)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             TipRow(text = stringResource(R.string.change_password_tip_length), met = strength.hasMinLength)
-            TipRow(text = stringResource(R.string.change_password_tip_mix), met = strength.hasLettersAndDigits)
+            TipRow(text = stringResource(R.string.change_password_tip_case), met = strength.hasLowerAndUpper)
+            TipRow(text = stringResource(R.string.change_password_tip_number), met = strength.hasNumber)
+            TipRow(text = stringResource(R.string.change_password_tip_symbol), met = strength.hasSymbol)
             TipRow(text = stringResource(R.string.change_password_tip_different), met = strength.differsFromCurrent)
         }
     }
