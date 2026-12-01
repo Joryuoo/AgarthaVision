@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -122,7 +123,7 @@ fun BiometricLockOverlay(
     val colors = AgarthaTheme.colors
     // Same panel colours as the Login hero: deeper maroon in dark mode.
     val panel = if (colors.isDark) AppColors.MaroonPressed else AppColors.Maroon
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -130,15 +131,19 @@ fun BiometricLockOverlay(
             .clickable(enabled = true, onClick = {}) // absorbs touches to prevent background clicks
             .testTag(BiometricLockTestTags.OVERLAY),
     ) {
+        // Scale the line art (500x537 artwork) so it reaches the bottom edge on any screen height.
+        val patternOffsetY = (-70).dp
+        val patternHeight = maxOf(537.dp, maxHeight - patternOffsetY)
+        val patternWidth = patternHeight * (500f / 537f)
         Image(
             painter = painterResource(id = R.drawable.ill_login_pattern),
             contentDescription = null,
             alpha = 0.10f,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = 150.dp, y = (-70).dp)
+                .offset(x = 150.dp, y = patternOffsetY)
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .size(width = 500.dp, height = 537.dp),
+                .size(width = patternWidth, height = patternHeight),
         )
         Column(
             modifier = Modifier
