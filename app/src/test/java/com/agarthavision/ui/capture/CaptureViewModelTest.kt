@@ -268,7 +268,7 @@ class CaptureViewModelTest {
         }
 
     @Test
-    fun `onPhotoDiscarded keeps the viewer open and reports the error on failure`() =
+    fun `onPhotoDiscarded closes the viewer and reports the error on failure`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             whenever(deleteQueueItems(setOf("sample-1")))
                 .thenReturn(Result.failure(IllegalStateException("disk full")))
@@ -281,7 +281,7 @@ class CaptureViewModelTest {
             vm.onPhotoDiscarded()
             advanceUntilIdle()
 
-            assertNotNull(vm.state.value.viewedPhoto)
+            assertNull(vm.state.value.viewedPhoto)
             assertEquals("disk full", vm.state.value.errorMessage)
         }
 

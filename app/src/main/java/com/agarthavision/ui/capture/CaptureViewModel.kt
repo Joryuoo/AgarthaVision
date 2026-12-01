@@ -139,8 +139,8 @@ class CaptureViewModel @Inject constructor(
     /**
      * Discards the photo open in the viewer, after the screen's confirm dialog. Goes through
      * [DeleteQueueItemsUseCase], so an unreviewed frame is removed outright and anything already
-     * verified is tombstoned, the same as deleting it from the queue. The viewer closes only on
-     * success; a failure leaves the photo open and surfaces the error.
+     * verified is tombstoned, the same as deleting it from the queue. The viewer closes either way:
+     * on failure it would otherwise cover the error toast, and the photo stays in the queue.
      */
     fun onPhotoDiscarded() {
         val photo = _state.value.viewedPhoto ?: return
@@ -152,7 +152,11 @@ class CaptureViewModel @Inject constructor(
                     }
                 },
                 onFailure = { throwable ->
-                    _state.update { it.copy(errorMessage = throwable.message ?: "Could not discard the photo.") }
+                    _state.update { it.copy(
+                            // Close the viewer too: its backdrop would hide the error toast.
+                            viewedPhoto = null,
+                            errorMessage = throwable.message ?: "Could not discard the photo.",
+                        ) }
                 },
             )
         }
