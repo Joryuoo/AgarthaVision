@@ -21,7 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,6 +39,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.agarthavision.R
+import com.agarthavision.ui.components.AgarthaButton
+import com.agarthavision.ui.components.AgarthaButtonVariant
 import com.agarthavision.ui.components.LocalAppLocked
 import com.agarthavision.ui.theme.AgarthaTheme
 import com.agarthavision.ui.theme.DialogShape
@@ -161,21 +162,22 @@ internal fun PhotoViewerOverlay(
                 title = { Text(stringResource(R.string.capture_photo_discard_title)) },
                 text = { Text(stringResource(R.string.capture_photo_discard_body)) },
                 confirmButton = {
-                    TextButton(
+                    AgarthaButton(
                         onClick = {
                             confirmingDiscard = false
                             onDiscard()
                         },
+                        variant = AgarthaButtonVariant.Destructive,
                     ) {
-                        Text(
-                            stringResource(R.string.capture_photo_discard_confirm),
-                            color = AgarthaTheme.colors.danger,
-                        )
+                        Text(stringResource(R.string.capture_photo_discard_confirm))
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { confirmingDiscard = false }) {
-                        Text(stringResource(R.string.verify_cancel))
+                    AgarthaButton(
+                        onClick = { confirmingDiscard = false },
+                        variant = AgarthaButtonVariant.Secondary,
+                    ) {
+                        Text(stringResource(R.string.capture_photo_discard_keep))
                     }
                 },
             )
