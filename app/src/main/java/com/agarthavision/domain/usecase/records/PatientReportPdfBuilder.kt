@@ -68,6 +68,7 @@ class PatientReportPdfBuilder @Inject constructor(
             includeSampleImages = config.includeSampleImages,
             totalPages = 1 + appendixPageCount,
             verificationUrl = verificationUrl,
+            includeCitLogo = config.includeCitLogo,
         )
         return PatientReportPdfDocument(
             header = header,

@@ -75,6 +75,21 @@ class PreviewSessionReportUseCaseTest {
     }
 
     @Test
+    fun `CIT logo defaults off and follows each session preview configuration`() = runTest {
+        val renderer = PsFakeReportPdfRenderer()
+        val useCase = standardUseCase(renderer = renderer)
+
+        useCase("session-1").getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = true)).getOrThrow()
+        assertEquals(true, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = false)).getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+    }
+
+    @Test
     fun `formats patient name per patientNameOption CENSOR and EXCLUDE`() = runTest {
         val renderer = PsFakeReportPdfRenderer()
         val patient = psPatient(lastname = "Cruz", firstname = "Gerald")

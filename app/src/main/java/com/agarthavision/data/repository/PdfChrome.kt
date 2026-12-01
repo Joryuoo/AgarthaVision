@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Build
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
@@ -176,8 +177,13 @@ internal object PdfChrome {
         return MARGIN + LOGO_SIZE + LOGO_TITLE_GAP
     }
 
-    fun drawLogo(context: Context, canvas: Canvas, destination: RectF) {
-        val logo = ContextCompat.getDrawable(context, R.drawable.ic_logo) ?: return
+    fun drawLogo(
+        context: Context,
+        canvas: Canvas,
+        destination: RectF,
+        @DrawableRes logoRes: Int = R.drawable.ic_logo,
+    ) {
+        val logo = ContextCompat.getDrawable(context, logoRes) ?: return
         val sizePx = (destination.width() * LOGO_SUPERSAMPLE).toInt()
         if (sizePx <= 0) return
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -193,6 +199,7 @@ internal object PdfChrome {
         canvas: Canvas,
         organizationName: String?,
         startY: Float = MARGIN,
+        includeCitLogo: Boolean = false,
     ): Float {
         val logoDest = RectF(MARGIN, startY, MARGIN + LETTERHEAD_LOGO_SIZE, startY + LETTERHEAD_LOGO_SIZE)
         drawLogo(context, canvas, logoDest)
@@ -217,7 +224,15 @@ internal object PdfChrome {
             weight = 500,
             letterSpacing = 0.05f,
         )
-        canvas.drawText(subtitle, textStartX, startY + 29f, subPaint)
+        val displayedSubtitle = if (includeCitLogo) {
+            val citLogoLeft = PAGE_WIDTH - MARGIN - LETTERHEAD_LOGO_SIZE
+            val citLogoDest = RectF(citLogoLeft, startY, PAGE_WIDTH - MARGIN, startY + LETTERHEAD_LOGO_SIZE)
+            drawLogo(context, canvas, citLogoDest, R.drawable.cit_logo)
+            truncate(subPaint, subtitle, citLogoLeft - LOGO_TITLE_GAP - textStartX)
+        } else {
+            subtitle
+        }
+        canvas.drawText(displayedSubtitle, textStartX, startY + 29f, subPaint)
 
         val ruleY = startY + LETTERHEAD_LOGO_SIZE + 10f
         val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -867,8 +882,9 @@ internal object PdfChrome {
         sessionOrScopeLabel: String,
         organizationName: String?,
         footerParams: RedesignedFooterParams,
+        includeCitLogo: Boolean = false,
     ) {
-        val letterheadBottom = drawLetterhead(context, canvas, organizationName)
+        val letterheadBottom = drawLetterhead(context, canvas, organizationName, includeCitLogo = includeCitLogo)
         val titleBottom = drawReportTitle(
             canvas = canvas,
             title = context.getString(R.string.report_pdf_appendix_title),

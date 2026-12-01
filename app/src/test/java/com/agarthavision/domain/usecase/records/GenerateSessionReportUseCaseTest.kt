@@ -350,6 +350,25 @@ class GenerateSessionReportUseCaseTest {
     }
 
     @Test
+    fun `CIT logo defaults off and follows each generated session report configuration`() = runTest {
+        val renderer = FakeReportPdfRenderer()
+        val useCase = standardUseCase(
+            reportRepository = FakeReportRepository(),
+            reportFileStore = FakeReportFileStore(),
+            renderer = renderer,
+        )
+
+        useCase("session-1").getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = true)).getOrThrow()
+        assertEquals(true, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = false)).getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+    }
+
+    @Test
     fun `config includeSampleImages builds appendix samples in pdf`() = runTest {
         val renderer = FakeReportPdfRenderer()
         val useCase = standardUseCase(
