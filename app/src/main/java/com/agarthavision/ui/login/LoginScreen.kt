@@ -232,9 +232,9 @@ private fun LoginHero(height: Dp, topInset: Dp) {
             alpha = 0.10f,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = 150.dp, y = (-70).dp)
+                .offset(x = 136.3.dp, y = (-83.7).dp)
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .size(width = 500.dp, height = 537.dp),
+                .size(width = 527.5.dp, height = 564.5.dp),
         )
         Column(
             modifier = Modifier
