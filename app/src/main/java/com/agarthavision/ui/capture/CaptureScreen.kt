@@ -15,8 +15,6 @@ import androidx.compose.animation.core.tween
 import com.agarthavision.ui.icons.AgarthaIcons
 import com.agarthavision.ui.icons.ArrowBackIosNew
 import com.agarthavision.ui.icons.LabProfile
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
@@ -52,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.Modifier
@@ -64,6 +63,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -86,7 +88,6 @@ import com.agarthavision.ui.theme.AgarthaSpacing
 import com.agarthavision.ui.theme.AgarthaTheme
 import com.agarthavision.ui.theme.AppColors
 import com.agarthavision.ui.theme.DialogShape
-import com.agarthavision.ui.verify.VerificationSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -185,19 +186,41 @@ internal fun IconButtonGlass(
  * a "needs review" number into a "how much is in here" number.
  */
 @Composable
-private fun VerificationQueueButton(
+internal fun VerificationQueueButton(
     count: Int,
+    thumbnail: ByteArray?,
     onClick: () -> Unit,
 ) {
-    Box {
-        IconButtonGlass(
-            // Was a check stroke with the surrounding box hand-drawn through `drawExtras`.
-            // FactCheck is that glyph, and it is already what Session Detail uses for the
-            // same "go and review these frames" action.
-            icon = Icons.AutoMirrored.Outlined.FactCheck,
-            contentDescription = stringResource(R.string.capture_verify_action_desc),
-            onClick = onClick,
-        )
+    val verifyDesc = stringResource(R.string.capture_verify_action_desc)
+    val awaitingDesc = pluralStringResource(R.plurals.capture_frames_awaiting_review, count, count)
+    val thumbShape = RoundedCornerShape(13.dp)
+    Box(
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = verifyDesc
+            stateDescription = awaitingDesc
+            role = Role.Button
+        },
+    ) {
+        // Camera-app style gallery thumbnail: the newest unreviewed frame, or an empty glass
+        // square when there is none.
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .shadow(14.dp, thumbShape, spotColor = Color.Black.copy(alpha = 0.35f))
+                .clip(thumbShape)
+                .background(GlassFill)
+                .border(1.5.dp, Color.White.copy(alpha = 0.85f), thumbShape)
+                .clickable(onClickLabel = verifyDesc, onClick = onClick),
+        ) {
+            if (thumbnail != null) {
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
         if (count > 0) {
             Box(
@@ -238,8 +261,6 @@ fun CaptureScreen(
     val toastState = rememberAgarthaToastState()
     val context = LocalContext.current
     val view = LocalView.current
-    val detectionView = stringResource(R.string.capture_detection_view)
-    val frameCapturedMessage = stringResource(R.string.capture_frame_captured_message)
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -271,29 +292,6 @@ fun CaptureScreen(
         onDispose {
             controller?.show(WindowInsetsCompat.Type.navigationBars())
             controller?.isAppearanceLightStatusBars = previousLight ?: false
-        }
-    }
-
-    // One confirmation per successful tap, driven by the tap's own outcome rather than by
-    // watching the queue: a Room-backed list moves on its own, and a toast derived from its head
-    // announced frames the medtech had not just captured. Exactly one toast fires per capture —
-    // a frame with detections does not get a second, competing message.
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is CaptureEvent.FrameCaptured -> {
-                    val outcome = event.outcome
-                    toastState.show(
-                        // One message for every tap: the frame is saved, and whether a model
-                        // answers is decided later by the inference queue. Each tap replaces
-                        // the last toast, so a quick series of captures confirms each one.
-                        message = frameCapturedMessage,
-                        variant = AgarthaToastVariant.Default,
-                        actionLabel = detectionView,
-                        onAction = { viewModel.onCapturedFrameToastTap(outcome.sampleId) },
-                    )
-                }
-            }
         }
     }
 
@@ -445,8 +443,13 @@ fun CaptureScreen(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                // Keyed on the id: each Room emission re-reads fresh byte arrays, which would
+                // otherwise make the thumbnail reload and flicker.
+                val head = state.flaggedFrames.firstOrNull()
+                val thumbnail = remember(head?.sampleId) { head?.jpegBytes?.takeIf { it.isNotEmpty() } }
                 VerificationQueueButton(
                     count = state.flaggedFrames.size,
+                    thumbnail = thumbnail,
                     onClick = onVerifyQueueClick,
                 )
             }
@@ -473,15 +476,22 @@ fun CaptureScreen(
             }
         }
 
+        // Screenshot-style preview of the photo just taken, above the gallery thumbnail.
+        CapturePhotoPreview(
+            photo = state.capturePreview,
+            onOpen = viewModel::onCapturePreviewOpened,
+            onDismiss = viewModel::onCapturePreviewDismissed,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 20.dp, bottom = 140.dp),
+        )
     }
 
-    val target = state.verificationTarget
-    if (target != null) {
-        // One screen for both sources. What makes a sample "AI" is simply that it has model
-        // output, which the sheet reads off the frame itself.
-        VerificationSheet(
-            frame = target,
-            onDismiss = viewModel::onVerificationDismissed,
+    state.viewedPhoto?.let { photo ->
+        PhotoViewerOverlay(
+            imageModel = photo.jpegBytes,
+            onDismiss = viewModel::onPhotoViewerDismissed,
         )
     }
 }

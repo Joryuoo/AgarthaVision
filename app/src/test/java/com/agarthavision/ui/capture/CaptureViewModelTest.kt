@@ -13,7 +13,6 @@ import com.agarthavision.domain.model.FlaggedFrame
 import com.agarthavision.domain.usecase.capture.CaptureFieldUseCase
 import com.agarthavision.domain.usecase.capture.CaptureOutcome
 import com.agarthavision.util.MainDispatcherRule
-import app.cash.turbine.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -132,42 +131,6 @@ class CaptureViewModelTest {
         }
 
     @Test
-    fun `onCapturedFrameToastTap opens the sample the confirmation names`() =
-        runTest(mainDispatcherRule.testDispatcher.scheduler) {
-            val vm = viewModel()
-            sessionState.value = makeActiveState()
-            val older = makeFrame(sampleId = "sample-older", capturedAt = Instant.EPOCH)
-            val tapped = makeFrame(sampleId = "sample-tapped", capturedAt = Instant.ofEpochSecond(30))
-            framesState.value = listOf(tapped, older)
-            advanceUntilIdle()
-
-            vm.onCapturedFrameToastTap("sample-older")
-            advanceUntilIdle()
-
-            // By id, not by position: the head of the queue is not what the medtech tapped.
-            assertEquals(older, vm.state.value.verificationTarget)
-        }
-
-    /**
-     * The confirmation outlives the row it is about. A sample verified or deleted from
-     * elsewhere in those two seconds has nothing left to open, and a lookup that misses must
-     * do nothing rather than fall back to whatever row is nearest.
-     */
-    @Test
-    fun `onCapturedFrameToastTap does nothing for a sample that has left the queue`() =
-        runTest(mainDispatcherRule.testDispatcher.scheduler) {
-            val vm = viewModel()
-            sessionState.value = makeActiveState()
-            framesState.value = listOf(makeFrame(sampleId = "sample-still-here"))
-            advanceUntilIdle()
-
-            vm.onCapturedFrameToastTap("sample-gone")
-            advanceUntilIdle()
-
-            assertNull(vm.state.value.verificationTarget)
-        }
-
-    @Test
     fun `resumeConnection on successful probe clears banner`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             whenever(networkMonitor.probe()).thenReturn(true)
@@ -202,20 +165,108 @@ class CaptureViewModelTest {
             assertEquals(false, vm.state.value.isProbingConnection)
         }
 
+    /** Taps once and returns the state, with the use case answering [sampleId] for [bytes]. */
+    private suspend fun kotlinx.coroutines.test.TestScope.captureOnce(
+        vm: CaptureViewModel,
+        sampleId: String,
+        bytes: ByteArray = publishFrame(),
+    ): ByteArray {
+        whenever(captureFieldUseCase.invoke("session-1", bytes))
+            .thenReturn(Result.success(CaptureOutcome(sampleId)))
+        vm.onCapture()
+        advanceUntilIdle()
+        return bytes
+    }
+
     @Test
-    fun `onVerificationDismissed clears verificationTarget`() =
+    fun `onCapturePreviewDismissed with a mismatched id is a no-op`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
-            framesState.value = listOf(makeFrame(sampleId = "sample-1"))
+            sessionState.value = makeActiveState()
             advanceUntilIdle()
-            vm.onCapturedFrameToastTap("sample-1")
-            advanceUntilIdle()
-            assertNotNull(vm.state.value.verificationTarget)
+            captureOnce(vm, "sample-1")
 
-            vm.onVerificationDismissed()
+            vm.onCapturePreviewDismissed("sample-other")
+
+            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
+        }
+
+    @Test
+    fun `onCapturePreviewDismissed with the matching id clears the preview`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+
+            vm.onCapturePreviewDismissed("sample-1")
+
+            assertNull(vm.state.value.capturePreview)
+        }
+
+    @Test
+    fun `onCapturePreviewOpened moves the preview to viewedPhoto`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+
+            vm.onCapturePreviewOpened("sample-1")
+
+            assertNull(vm.state.value.capturePreview)
+            assertEquals("sample-1", vm.state.value.viewedPhoto?.sampleId)
+        }
+
+    @Test
+    fun `onCapturePreviewOpened with a mismatched id is a no-op`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+
+            vm.onCapturePreviewOpened("sample-other")
+
+            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
+            assertNull(vm.state.value.viewedPhoto)
+        }
+
+    @Test
+    fun `onPhotoViewerDismissed clears viewedPhoto`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+            vm.onCapturePreviewOpened("sample-1")
+            assertNotNull(vm.state.value.viewedPhoto)
+
+            vm.onPhotoViewerDismissed()
+
+            assertNull(vm.state.value.viewedPhoto)
+        }
+
+    @Test
+    fun `a session change clears the preview and the viewed photo`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+            now += CAPTURE_COOLDOWN_MS
+            captureOnce(vm, "sample-2", publishFrame(byteArrayOf(9, 9, 9, 9)))
+            vm.onCapturePreviewOpened("sample-2")
+            now += CAPTURE_COOLDOWN_MS
+            captureOnce(vm, "sample-3", publishFrame(byteArrayOf(7, 7, 7, 7)))
+            assertNotNull(vm.state.value.capturePreview)
+            assertNotNull(vm.state.value.viewedPhoto)
+
+            sessionState.value = SessionState.Idle
             advanceUntilIdle()
 
-            assertNull(vm.state.value.verificationTarget)
+            assertNull(vm.state.value.capturePreview)
+            assertNull(vm.state.value.viewedPhoto)
         }
 
     @Test
@@ -260,6 +311,8 @@ class CaptureViewModelTest {
 
             verify(captureFieldUseCase).invoke("session-1", bytes)
             assertNull(vm.state.value.errorMessage)
+            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
+            assertTrue(bytes.contentEquals(vm.state.value.capturePreview?.jpegBytes))
         }
 
     /**
@@ -310,62 +363,42 @@ class CaptureViewModelTest {
         }
 
     /**
-     * Every successful tap is confirmed, and the confirmation names the row that tap wrote.
-     *
-     * The id matters more than the message: it is what lets the medtech open the frame they
-     * just took rather than whatever is currently newest.
+     * Every successful tap is confirmed, and the preview carries the row that tap wrote and
+     * the exact bytes that were saved.
      */
     @Test
-    fun `onCapture emits one FrameCaptured event carrying the row it wrote`() =
+    fun `onCapture sets a preview carrying the row it wrote`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
             val bytes = publishFrame()
-            whenever(captureFieldUseCase.invoke("session-1", bytes))
-                .thenReturn(Result.success(CaptureOutcome("sample-7")))
             advanceUntilIdle()
 
-            vm.events.test {
-                vm.onCapture()
-                advanceUntilIdle()
+            captureOnce(vm, "sample-7", bytes)
 
-                assertEquals(
-                    CaptureEvent.FrameCaptured(CaptureOutcome("sample-7")),
-                    awaitItem(),
-                )
-                expectNoEvents()
-            }
+            val preview = vm.state.value.capturePreview
+            assertEquals("sample-7", preview?.sampleId)
+            assertTrue(bytes.contentEquals(preview?.jpegBytes))
         }
 
     /**
      * Capture no longer waits on a model, so nothing holds the shutter between taps
-     * (14zcqntj6nz). Two taps a cooldown apart are two saved frames, each confirmed with its own
-     * id, and neither waits for the other's confirmation.
+     * (14zcqntj6nz). Two taps a cooldown apart are two saved frames; the newer preview replaces
+     * the older.
      */
     @Test
-    fun `captures a cooldown apart each confirm with their own sample`() =
+    fun `a newer capture replaces the preview`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
-            val first = publishFrame()
-            whenever(captureFieldUseCase.invoke("session-1", first))
-                .thenReturn(Result.success(CaptureOutcome("sample-1")))
             advanceUntilIdle()
 
-            vm.events.test {
-                vm.onCapture()
-                now += CAPTURE_COOLDOWN_MS
-                // Different bytes, not only a different frame: Mockito matches arrays by content.
-                val second = publishFrame(byteArrayOf(1, 2, 3, 4))
-                whenever(captureFieldUseCase.invoke("session-1", second))
-                    .thenReturn(Result.success(CaptureOutcome("sample-2")))
-                vm.onCapture()
-                advanceUntilIdle()
+            captureOnce(vm, "sample-1")
+            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
+            now += CAPTURE_COOLDOWN_MS
+            captureOnce(vm, "sample-2", publishFrame(byteArrayOf(1, 2, 3, 4)))
 
-                assertEquals(CaptureEvent.FrameCaptured(CaptureOutcome("sample-1")), awaitItem())
-                assertEquals(CaptureEvent.FrameCaptured(CaptureOutcome("sample-2")), awaitItem())
-                expectNoEvents()
-            }
+            assertEquals("sample-2", vm.state.value.capturePreview?.sampleId)
         }
 
     /**
@@ -435,15 +468,11 @@ class CaptureViewModelTest {
         }
 
     /**
-     * The regression this event exists for.
-     *
-     * The confirmation used to be derived from the head of the flagged queue, which is a live
-     * Room query: verifying the newest sample promotes an older one, and the screen announced
-     * "Frame captured" for a frame captured minutes earlier. Nobody tapped the shutter here, so
-     * nothing may be confirmed.
+     * The queue is a live Room query and its head moves without anyone tapping anything.
+     * Nobody tapped the shutter here, so no preview may appear.
      */
     @Test
-    fun `a queue that reshuffles on its own confirms nothing`() =
+    fun `a queue that reshuffles on its own shows no preview`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
@@ -451,17 +480,12 @@ class CaptureViewModelTest {
             val newer = makeFrame(sampleId = "sample-newer", capturedAt = Instant.ofEpochSecond(30))
             advanceUntilIdle()
 
-            vm.events.test {
-                // Entering the screen with a queue already populated.
-                framesState.value = listOf(newer, older)
-                advanceUntilIdle()
+            framesState.value = listOf(newer, older)
+            advanceUntilIdle()
+            framesState.value = listOf(older)
+            advanceUntilIdle()
 
-                // The newest is verified, so the older one becomes the head.
-                framesState.value = listOf(older)
-                advanceUntilIdle()
-
-                expectNoEvents()
-            }
+            assertNull(vm.state.value.capturePreview)
         }
 
     private companion object {

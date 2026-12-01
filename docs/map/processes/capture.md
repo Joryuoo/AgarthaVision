@@ -67,6 +67,18 @@ Getting a frame off the microscope and into a state a human can review.
    login leaves unused. The predictions land in `predictions_json` later, when
    [`infer`](infer.md) completes.
 
+## Confirmation and gallery thumbnail
+
+The tap is confirmed by a preview thumbnail of the exact photo just saved, bottom-left above the
+gallery thumbnail, not by a toast. `CaptureViewModel.saveOnce` sets `CaptureState.capturePreview`
+to a `CapturedPhoto(sampleId, jpegBytes)` (newer replaces older). `CapturePhotoPreview` shows it
+and auto-dismisses after an accessibility-aware timeout (4 s base); a tap moves it to
+`viewedPhoto`, which opens `PhotoViewerOverlay` (photo only, pinch zoom, not the verification
+sheet). Both clear when the active session changes. The bottom-left queue button is now a
+rounded-square thumbnail of the newest unreviewed frame (`VerificationQueueButton`), still
+badged with the unreviewed count. Inference timing is unchanged
+(`ui/capture/CapturePhotoPreview.kt`, `PhotoViewerOverlay.kt`, `CaptureScreen.kt`).
+
 ## One entrance, two outcomes
 
 There is no separate no-model entrance, and the tap no longer decides the outcome. Every tap
