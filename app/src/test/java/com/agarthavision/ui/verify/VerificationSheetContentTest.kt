@@ -1,6 +1,9 @@
 package com.agarthavision.ui.verify
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasTestTag
@@ -28,7 +32,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.agarthavision.domain.inference.ImageBox
 import com.agarthavision.domain.inference.Prediction
 import com.agarthavision.domain.model.EggSpecies
@@ -876,36 +884,190 @@ class VerificationSheetContentTest {
     }
 
     @Test
-    fun `the frame preview remains pinned at the top when scrolling down to remarks`() {
+    fun `the frame preview is full width at top, shrinks while scrolled to remarks, and restores at top`() {
         val r = setContent(state(frameIndexInQueue = 2, queueSize = 3))
         val initialFrameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
-        val initialNextBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).getBoundsInRoot()
-        val initialQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getBoundsInRoot()
+        val initialCanvasBounds = composeRule
+            .onNodeWithTag(VerifyTestTags.FRAME_CANVAS, useUnmergedTree = true)
+            .getBoundsInRoot()
+        val initialQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getUnclippedBoundsInRoot()
 
+        // AC1: Full width at scroll top (w411dp minus 16dp horizontal padding on each side = 379dp)
+        assertEquals(379f, initialFrameBounds.width.value, 2f)
+        assertEquals(379f, initialFrameBounds.height.value, 2f)
+        assertEquals(initialFrameBounds, initialCanvasBounds)
+
+        // Scroll down to remarks
         sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
 
         val scrolledFrameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
-        val scrolledNextBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).getBoundsInRoot()
-        val scrolledQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getBoundsInRoot()
+        val scrolledCanvasBounds = composeRule
+            .onNodeWithTag(VerifyTestTags.FRAME_CANVAS, useUnmergedTree = true)
+            .getBoundsInRoot()
+        val scrolledQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getUnclippedBoundsInRoot()
 
-        assertEquals(initialFrameBounds, scrolledFrameBounds)
-        assertEquals(initialNextBounds, scrolledNextBounds)
+        // AC2: Pinned at top, shrunk to compact size, still clearly visible, boxes aligned
+        assertEquals(initialFrameBounds.top.value, scrolledFrameBounds.top.value, 1f)
+        assertTrue(
+            "Preview must shrink while scrolled down (${scrolledFrameBounds.height} < ${initialFrameBounds.height})",
+            scrolledFrameBounds.height < initialFrameBounds.height,
+        )
+        assertEquals(COLLAPSED_PREVIEW_MAX_HEIGHT.value, scrolledFrameBounds.height.value, 2f)
+        assertEquals(scrolledFrameBounds, scrolledCanvasBounds)
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREV).assertIsDisplayed()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).assertIsDisplayed()
 
-        // Content in the scroll column moved upward
+        // Anti-tautology: content in the scroll column actually moved upward
         assertNotEquals(initialQ1Bounds, scrolledQ1Bounds)
         assertTrue(
             "Q1 must move up when scrolling down to remarks",
             scrolledQ1Bounds.top < initialQ1Bounds.top,
         )
 
-        // Reachable without scrolling back to the top
+        // AC5: Reachable without scrolling back to the top
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREV).performClick()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).performClick()
         assertEquals(1, r.framePrev)
         assertEquals(1, r.frameNext)
+
+        // AC3: Scrolling back to top restores full size
+        sheetNode(VerifyTestTags.MODEL_OUTPUT_PANEL).assertIsDisplayed()
+        val restoredFrameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialFrameBounds.width.value, restoredFrameBounds.width.value, 2f)
+        assertEquals(initialFrameBounds.height.value, restoredFrameBounds.height.value, 2f)
+    }
+
+    @Test
+    fun `short upward drag shrinks preview via nested scroll without scrolling findings and snaps back on release`() {
+        setContent(state(frameIndexInQueue = 1, queueSize = 2))
+        val initialFrame = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        val initialPanel = composeRule.onNodeWithTag(VerifyTestTags.MODEL_OUTPUT_PANEL).getBoundsInRoot()
+        val initialGap = initialPanel.top - initialFrame.bottom
+
+        // Pause autoAdvance while pointer is down so getBoundsInRoot does not wait on an active drag.
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onRoot().performTouchInput {
+                down(Offset(centerX, height * 0.80f))
+                moveBy(Offset(0f, -120f))
+            }
+            composeRule.mainClock.advanceTimeBy(100L)
+
+            val midFrame = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+            val midPanel = composeRule.onNodeWithTag(VerifyTestTags.MODEL_OUTPUT_PANEL).getBoundsInRoot()
+            val midGap = midPanel.top - midFrame.bottom
+
+            assertTrue(
+                "Preview must shrink during a short upward drag (${midFrame.height} < ${initialFrame.height})",
+                midFrame.height < initialFrame.height,
+            )
+            assertEquals(
+                "Findings column must stay at scroll top while nestedScroll consumes the drag",
+                initialGap.value,
+                midGap.value,
+                2f,
+            )
+
+            // Releasing a partial drag at scroll top smoothly restores full size (AC1)
+            composeRule.onRoot().performTouchInput { up() }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+
+        val restoredFrame = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialFrame.height.value, restoredFrame.height.value, 2f)
+    }
+
+    @Test
+    fun `swiping up on findings shrinks preview via nested scroll and swiping down restores full size`() {
+        setContent(state(frameIndexInQueue = 1, queueSize = 2))
+        val initialBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(379f, initialBounds.width.value, 2f)
+
+        // Touch swipe up inside the findings viewport exercises Modifier.nestedScroll
+        composeRule.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.80f, endY = height * 0.35f)
+        }
+        val collapsedBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertTrue(
+            "Upward touch swipe must shrink preview (${collapsedBounds.height} < ${initialBounds.height})",
+            collapsedBounds.height < initialBounds.height,
+        )
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
+
+        // Touch swipe down inside the findings viewport restores full size via onPostScroll
+        composeRule.onRoot().performTouchInput {
+            swipeDown(startY = height * 0.45f, endY = height * 0.90f)
+        }
+        val restoredBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialBounds.height.value, restoredBounds.height.value, 2f)
+    }
+
+    @Test
+    fun `cycling to next sample resets scroll and restores full-size preview`() {
+        val sample1 = frame()
+        val sample2 = frame().copy(sampleId = "sample-2")
+        val uiState = mutableStateOf(state(frame = sample1, frameIndexInQueue = 1, queueSize = 2))
+        val recorder = Recorder()
+
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = uiState.value, actions = actionsFor(recorder))
+            }
+        }
+
+        val initialBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+        val scrolledBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertTrue(scrolledBounds.height < initialBounds.height)
+
+        // Navigate to next sample
+        uiState.value = state(frame = sample2, frameIndexInQueue = 2, queueSize = 2)
+        val nextSampleBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialBounds.width.value, nextSampleBounds.width.value, 2f)
+        assertEquals(initialBounds.height.value, nextSampleBounds.height.value, 2f)
+    }
+
+    @Test
+    fun `short findings column stays stable with remarks visible when detection is rejected`() {
+        setContent(state(answers = listOf(answered(isEgg = false))))
+        val initialBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+
+        sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+        val scrolledBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+
+        assertTrue(scrolledBounds.height < initialBounds.height)
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+    }
+
+    @Test
+    fun `compact keyboard-open viewport keeps preview, navigation, and remarks field visible after scroll`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                // Simulated Redmi Note 11 viewport height with software keyboard open
+                Box(modifier = Modifier.size(width = 360.dp, height = 460.dp)) {
+                    VerificationSheetContent(
+                        state = state(frameIndexInQueue = 1, queueSize = 2),
+                        actions = actionsFor(recorder),
+                        isEditing = true,
+                    )
+                }
+            }
+        }
+
+        val frameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertTrue(
+            "Preview must cap height when keyboard shrinks viewport (${frameBounds.height})",
+            frameBounds.height <= 140.dp,
+        )
+        sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREV).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.SHEET_PRIMARY_ACTION).assertIsDisplayed()
     }
 
     @Test
@@ -1235,19 +1397,24 @@ class VerificationSheetContentTest {
     }
 
     @Test
-    fun `saving a box returns to the top, where the frame and its new box are`() {
+    fun `saving a box keeps the frame pinned at the top without losing scroll position`() {
         val r = setDrawableContent(state(answers = misplacedBox))
         val frameAtTop = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
 
         sheetNode(VerifyTestTags.NOTE_FIELD)
-        sheetNode(VerifyTestTags.REDRAW_BOX).performClick()
+        val redraw = sheetNode(VerifyTestTags.REDRAW_BOX)
+        val frameBeforeDraw = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        redraw.performClick()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).performTouchInput {
             swipe(start = Offset(width * 0.3f, height * 0.3f), end = Offset(width * 0.6f, height * 0.6f))
         }
         composeRule.onNodeWithTag(VerifyTestTags.DRAW_ACCEPT).assertIsEnabled().performClick()
 
         assertEquals(1, r.drawnBoxes.size)
-        assertEquals(frameAtTop, composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot())
+        val frameAfterSave = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(frameAtTop.top, frameAfterSave.top)
+        assertEquals(frameBeforeDraw, frameAfterSave)
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
     }
 
     // Leaving a sample with unsubmitted edits

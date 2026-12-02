@@ -74,6 +74,15 @@ sync attempt.
     footer's Cancel button uses the same leave flow as back. It closes immediately when there
     are no changes and offers to keep editing or discard edits when there are unsaved changes
     (`VerificationSheet.kt::LeaveUnsavedChangesDialog`, `VerificationViewModel.kt::requestLeave`).
+11. **Pinned collapsible frame preview.** The sample image preview (`ui/verify/VerificationSheet.kt::VerificationFrameSection`)
+    renders full-width at scroll top, shrinks smoothly to a compact pinned height while scrolling
+    down through detection questions, and restores full size when scrolled back to the top or when
+    cycling to another sample (`ui/verify/PreviewCollapse.kt::computePreviewHeightBounds`,
+    `::resolvePreviewHeight`, `::PreviewCollapseNestedScrollConnection`,
+    `::rememberCollapsiblePreview`). On compact viewports with the software keyboard open,
+    `BoxWithConstraints` with `Modifier.imePadding()` caps preview height so remarks and custom
+    species/stage inputs remain reachable. Tapping the preview opens
+    `ui/verify/VerificationSheet.kt::EnlargedImageOverlay`.
 
 ## A colleague's sample is read-only
 

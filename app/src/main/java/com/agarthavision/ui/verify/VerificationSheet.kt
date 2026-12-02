@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -80,6 +82,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -214,9 +217,12 @@ internal fun VerificationSheetContent(
 
     ResizeForKeyboard()
 
-    // Hoisted above the draw screen and kept for the sheet's whole life, so cancelling a draw
-    // lands the medtech on the exact scroll they left rather than back at the top.
-    val scrollState = rememberScrollState()
+    // Hoisted above the draw screen and keyed on sampleId: cancelling a draw or surviving a
+    // configuration change keeps the medtech's scroll position, while cycling to another sample
+    // starts at the top with a full-size preview (14zcqnu114u).
+    val scrollState = rememberSaveable(frame.sampleId, saver = ScrollState.Saver) {
+        ScrollState(initial = 0)
+    }
     val showDiscardConfirm = remember { mutableStateOf(false) }
     val showEnlargedImage = remember { mutableStateOf(false) }
     val imageModel = rememberFrameImageModel(frame, state.imageSource)
@@ -229,52 +235,68 @@ internal fun VerificationSheetContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .imePadding()
-                // Saving too: TalkBack activates a node through its semantics, not a touch, so the
-                // input blocker over the sheet would not stop it.
-                .then(
-                    if (state.isDrawing || state.isSubmitting) Modifier.clearAndSetSemantics {} else Modifier,
-                ),
+                .imePadding(),
         ) {
-            // 1. Top bar: back, and the sample's label. Pinned at top, not scrollable.
-            ScreenTopBar(
-                title = if (isEditing) stringResource(R.string.verify_editing_title) else capturedAtLabel,
-                metaText = if (isEditing) stringResource(R.string.verify_captured_at, capturedAtLabel) else "",
-                onBack = actions.onCancel,
-            )
-
-            // 2. Frame section: image preview and sample cycle row.
-            //    Pinned at top with the top bar so the sample remains in view while answering findings.
-            VerificationFrameSection(
-                state = state,
-                actions = actions,
-                frame = frame,
-                imageModel = imageModel,
-                onEnlarge = { showEnlargedImage.value = true },
-            )
-
-            VerificationFindingsColumn(
-                state = state,
-                actions = actions,
-                frame = frame,
+            val collapsiblePreview = rememberCollapsiblePreview(
+                resetKey = frame.sampleId,
                 scrollState = scrollState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                availableContentWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp),
+                availableViewportHeight = maxHeight,
+                aspectRatio = frame.previewAspectRatio(),
             )
-            VerificationSheetFooter(
-                state = state,
-                isEditing = isEditing,
-                onSubmit = actions.onSubmit,
-                onDiscard = {
-                    if (isEditing) {
-                        actions.onCancel()
-                    } else {
-                        showDiscardConfirm.value = true
-                    }
-                },
-            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(collapsiblePreview.nestedScrollConnection)
+                    // Saving too: TalkBack activates a node through its semantics, not a touch, so the
+                    // input blocker over the sheet would not stop it.
+                    .then(
+                        if (state.isDrawing || state.isSubmitting) Modifier.clearAndSetSemantics {} else Modifier,
+                    ),
+            ) {
+                // 1. Top bar: back, and the sample's label. Pinned at top, not scrollable.
+                ScreenTopBar(
+                    title = if (isEditing) stringResource(R.string.verify_editing_title) else capturedAtLabel,
+                    metaText = if (isEditing) stringResource(R.string.verify_captured_at, capturedAtLabel) else "",
+                    onBack = actions.onCancel,
+                )
+
+                // 2. Frame section: image preview and sample cycle row.
+                //    Full-size at scroll top; shrinks smoothly while scrolling so questions get room
+                //    while the sample stays in view (14zcqnthuab, 14zcqnu114u).
+                VerificationFrameSection(
+                    state = state,
+                    actions = actions,
+                    frame = frame,
+                    imageModel = imageModel,
+                    previewMaxHeight = collapsiblePreview.previewMaxHeight,
+                    onEnlarge = { showEnlargedImage.value = true },
+                )
+
+                VerificationFindingsColumn(
+                    state = state,
+                    actions = actions,
+                    frame = frame,
+                    scrollState = scrollState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+                VerificationSheetFooter(
+                    state = state,
+                    isEditing = isEditing,
+                    onSubmit = actions.onSubmit,
+                    onDiscard = {
+                        if (isEditing) {
+                            actions.onCancel()
+                        } else {
+                            showDiscardConfirm.value = true
+                        }
+                    },
+                )
+            }
         }
 
         // Over the whole sheet while a save is in flight. The Submit button alone used to be
@@ -433,7 +455,8 @@ private fun VerificationFindingsColumn(
 /**
  * Pinned frame section: the sample image preview and sample cycle row stay anchored
  * in view while the medtech answers questions in the scrollable findings column below.
- * Tapping the preview opens the enlarged overlay (14zcqnthuab).
+ * Displays full-width at scroll top and shrinks smoothly to [previewMaxHeight] while scrolling.
+ * Tapping the preview opens the enlarged overlay (14zcqnthuab, 14zcqnu114u).
  */
 @Composable
 private fun VerificationFrameSection(
@@ -441,6 +464,7 @@ private fun VerificationFrameSection(
     actions: VerificationSheetActions,
     frame: FlaggedFrame,
     imageModel: Any?,
+    previewMaxHeight: Dp,
     onEnlarge: () -> Unit,
 ) {
     Column(
@@ -450,7 +474,7 @@ private fun VerificationFrameSection(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val frameModifier = Modifier
-            .heightIn(max = 220.dp)
+            .heightIn(max = previewMaxHeight)
             .aspectRatio(frame.previewAspectRatio(), matchHeightConstraintsFirst = true)
             .clip(RoundedCornerShape(16.dp))
             .background(AgarthaTheme.colors.surfaceVariant)
