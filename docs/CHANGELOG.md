@@ -11,6 +11,21 @@ Verify any entry with `git log --oneline --reverse`.
 
 ---
 
+## feature/change-password-redesign — Change password gets the new look · 2026-12-01
+
+### Redesign the Change password screen, look and feedback only · `14zcqnu123n`
+
+- **Layout.** A maroon header (back button, title, the signed-in email) over a rounded sheet,
+  mirroring the sign-in screen; the form scrolls with the keyboard open and at large font sizes.
+- **Live strength advice.** A four-segment meter and five tips under the new password (length, lowercase and uppercase, number, symbol, different), from
+  `ui/settings/PasswordStrength.kt`. Advice only: submitting, the field checks and the server's
+  strength rules are unchanged.
+- **Feedback.** Inline errors with an icon, a gold offline notice, and a "Password updated" done
+  state. Changing a password behaves exactly as before.
+- **Icons.** `Visibility`, `VisibilityOff`, `Error` and `WifiOff` join `AgarthaIcons`.
+
+---
+
 ## feature/capture-photo-preview — capture shows the photo it just took · 2026-12-01
 
 - The capture screen's "Frame captured / View" toast is replaced by a screenshot-style preview
