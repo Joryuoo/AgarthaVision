@@ -394,8 +394,19 @@
     <string name="capture_shutter_desc">Capture sample</string>
     <string name="capture_permission_required">Camera permission is required for recording.</string>
     <string name="capture_allow_camera">Allow Camera</string>
-    <string name="capture_frame_captured_message">Frame captured</string>
-    <string name="capture_detection_view">View</string>
+    <string name="capture_photo_preview_desc">Photo just captured</string>
+    <string name="capture_photo_preview_open">Open photo</string>
+    <string name="capture_photo_preview_close">Close photo preview</string>
+    <string name="capture_photo_viewer_close">Close photo</string>
+    <string name="capture_photo_discard_action">Discard photo</string>
+    <string name="capture_photo_discard_title">Discard this photo?</string>
+    <string name="capture_photo_discard_body">This removes the photo you just took from the session. You can capture it again.</string>
+    <string name="capture_photo_discard_confirm">Discard</string>
+    <string name="capture_photo_discard_keep">Keep photo</string>
+    <plurals name="capture_frames_awaiting_review">
+        <item quantity="one">%d frame awaiting review</item>
+        <item quantity="other">%d frames awaiting review</item>
+    </plurals>
 
     <string name="records_title">Records</string>
     <string name="records_scope_all">All sessions</string>
@@ -899,7 +910,7 @@
     <string name="biometric_prompt_title">Unlock AgarthaVision</string>
     <string name="biometric_prompt_subtitle">Use fingerprint or face recognition to continue</string>
     <string name="biometric_prompt_cancel">Cancel</string>
-    <string name="biometric_lock_overlay_title">AgarthaVision is Locked</string>
+    <string name="biometric_lock_overlay_title">AgarthaVision is locked</string>
     <string name="biometric_lock_overlay_subtitle">Biometric authentication is required to access your clinical records.</string>
     <string name="settings_change_password_offline">Needs an internet connection</string>
     <string name="change_password_title">Change password</string>

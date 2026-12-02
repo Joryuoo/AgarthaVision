@@ -26,6 +26,18 @@ Verify any entry with `git log --oneline --reverse`.
 
 ---
 
+## feature/capture-photo-preview — capture shows the photo it just took · 2026-12-01
+
+- The capture screen's "Frame captured / View" toast is replaced by a screenshot-style preview
+  thumbnail of the exact photo just taken (bottom-left, above the gallery thumbnail). Tapping it
+  opens a photo-only viewer with pinch zoom; it dismisses on its own, by close button, or by swipe.
+- The bottom-left verification queue button is now a camera-app-style gallery thumbnail of the
+  newest unreviewed frame, with the unreviewed-count badge kept.
+- `CaptureEvent` and the capture-time verification sheet are removed; `CaptureState` gains
+  `capturePreview` and `viewedPhoto`. Inference timing is unchanged.
+
+---
+
 ## fix/require-medtech-name — a medtech's name must be required, so no profile can exist without one · 2026-11-19
 
 ### Require non-empty full_name across database, Room schema, and authorship notes · `14zcqntx3v6`
