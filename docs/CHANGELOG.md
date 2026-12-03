@@ -1,11 +1,19 @@
 # Changelog
 
-Reconstructed from `git log`. **One release so far:** `v0.1.0-mvp`, a pre-release published
-on GitHub Releases on 2026-11-05 with the signed APK attached
-(<https://github.com/Joryuoo/AgarthaVision/releases/tag/v0.1.0-mvp>). Its tag points at
-`036ae57`, the head of `development` that day, and matches `versionName = "0.1.0-mvp"`
-(`app/build.gradle.kts:37`). There is no release branch. What follows is grouped by the work
-that actually landed, dated from the commits themselves, not by release. Nothing here is invented.
+Reconstructed from `git log`. **Releases** are pre-releases on GitHub Releases, each with the
+signed APK attached (<https://github.com/Joryuoo/AgarthaVision/releases>):
+
+- **`v0.1.3-mvp`** (latest), cut from `main` after the Sprint 7 work (#171 to #179) was promoted.
+  It is the first release whose `versionName` / `versionCode` match the tag: `0.1.3-mvp` / `4`
+  (`app/build.gradle.kts` `defaultConfig`).
+- `v0.1.2-mvp`, published 2026-11-29 from `main` at `366a117`.
+- `v0.1.1-mvp`, published 2026-11-22 from `feat/report-qr-validation`.
+- `v0.1.0-mvp`, published 2026-11-05; its tag points at `036ae57`, the head of `development`
+  that day.
+
+`v0.1.1-mvp` and `v0.1.2-mvp` still reported `versionName = "0.1.0-mvp"`, `versionCode = 1`. There
+is no release branch. What follows is grouped by the work that actually landed, dated from the
+commits themselves, not by release. Nothing here is invented.
 
 Verify any entry with `git log --oneline --reverse`.
 
