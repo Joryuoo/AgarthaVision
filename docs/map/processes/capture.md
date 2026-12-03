@@ -1,8 +1,8 @@
 ---
 type: process
 status: verified
-verified: 2026-11-05
-commit: 2cc16989
+verified: 2026-12-03
+commit: c9d16183
 ---
 
 # capture
@@ -51,38 +51,57 @@ Getting a frame off the microscope and into a state a human can review.
    dropped (`CAPTURE_COOLDOWN_MS` in `CaptureViewModel::saveOnce`): a jittery double-tap once
    saved nine samples of one field in 1.25 s. The save itself runs under `NonCancellable`, so
    leaving the screen mid-save still keeps the frame.
-4. **Queue it for a model, and return.** `CaptureFieldUseCase` builds a `FrameSource.MODEL`
-   frame with no predictions and `inference_state = 'queued'`, saves it (step 5), wakes the
-   inference queue, and returns. It waits on no model (14zcqntj6ny). The model output arrives
-   later from the background queue, cloud first with the on-device model as the fallback; what
-   happens there is [`infer`](infer.md). Until it does, the frame's empty prediction list is not
-   a clean field.
+4. **Save it awaiting review, and return.** `CaptureFieldUseCase` builds a `FrameSource.MODEL`
+   frame with no predictions and `inference_state = 'awaiting_review'`, saves it (step 5), and
+   returns. It waits on no model (14zcqntj6ny) and no longer wakes the inference queue, which
+   skips a frame awaiting review (14zcqnu1eg2). Until the medtech keeps it (step 6), no model,
+   cloud or on-device, sees the frame
    (`domain/usecase/capture/CaptureFieldUseCase.kt`).
 5. **Persist.** The frame goes to `FlaggedFrameStore.add`, which runs
    `PersistFlaggedFrameUseCase`: it writes the JPEG under
    `filesDir/users/{owner}/samples/{sampleId}.jpg` and inserts a `SampleEntity` with
-   `status = flagged` and `inference_state = 'queued'` (`FlaggedFrameStore.kt::add`,
+   `status = flagged` and `inference_state = 'awaiting_review'` (`FlaggedFrameStore.kt::add`,
    `PersistFlaggedFrameUseCase.kt::invoke`, `SampleImageStore.kt::persistJpeg`). Owner is the
    cached identity; the code keeps an unowned `local` folder (`UNOWNED_FOLDER`) that mandatory
    login leaves unused. The predictions land in `predictions_json` later, when
    [`infer`](infer.md) completes.
+6. **Keep or retake.** The saved photo covers the camera in `CaptureReviewOverlay` with
+   **Keep** and **Retake**, and stays until one is tapped: no timeout, no tap-outside dismiss
+   (14zcqnu1eg2). Pinch zoom to 5× is there to judge focus.
+   - **Keep** runs `KeepCapturedFrameUseCase`: one conditional write, `awaiting_review` →
+     `queued` (`SampleDao.kt::keepForInference`), then wakes the inference queue. A second tap
+     finds the row already moved and changes nothing. The model output arrives later from
+     [`infer`](infer.md); until it does, the frame's empty prediction list is not a clean field.
+   - **Retake** asks for confirmation, then deletes the frame through
+     `DeleteQueueItemsUseCase` (a hard delete, the frame is unverified). It never reached a
+     model and never syncs.
 
-## Confirmation and gallery thumbnail
+   (`ui/capture/CaptureReviewOverlay.kt`, `CaptureViewModel.kt::onKeep`,
+   `::onRetakeConfirmed`, `domain/usecase/capture/KeepCapturedFrameUseCase.kt`.)
 
-The tap is confirmed by a preview thumbnail of the exact photo just saved, bottom-left above the
-gallery thumbnail, not by a toast. `CaptureViewModel.saveOnce` sets `CaptureState.capturePreview`
-to a `CapturedPhoto(sampleId, jpegBytes)` (newer replaces older). `CapturePhotoPreview` shows it
-and auto-dismisses after an accessibility-aware timeout (4 s base); a tap moves it to
-`viewedPhoto`, which opens `PhotoViewerOverlay` (photo only, pinch zoom, not the verification
-sheet). Both clear when the active session changes. The bottom-left queue button is now a
-rounded-square thumbnail of the newest unreviewed frame (`VerificationQueueButton`), still
-badged with the unreviewed count. Inference timing is unchanged
-(`ui/capture/CapturePhotoPreview.kt`, `PhotoViewerOverlay.kt`, `CaptureScreen.kt`).
+## The photo under review
+
+`CaptureState.reviewPhoto` is not held in memory: `CaptureViewModel` reads it from
+`FlaggedFrameStore.state` as the oldest frame of the active session still `awaiting_review`. So a
+photo left waiting by a killed process, or by leaving the screen, is shown again when the capture
+screen comes back, and photos are checked in the order they were taken. While one is under
+review the overlay covers the shutter, and `onCapture` refuses a tap that still lands (a hardware
+key, TalkBack), so photos cannot stack up unchecked. The connection-loss banner and the error
+toast are drawn inside the overlay, so neither is hidden.
+
+A photo can only be kept or retaken in its own session. When the capture screen sees an active
+session, `ReleaseAwaitingCapturesUseCase` queues every frame of the signed-in medtech still
+`awaiting_review` in any other session (`SampleDao.kt::releaseAwaitingReviewOutsideSession`):
+kept, never dropped, and still deletable from the queue.
+
+The bottom-left queue button is a rounded-square thumbnail of the newest frame to verify
+(`VerificationQueueButton`), badged with that count. A photo not yet kept is left out of both
+(`CaptureScreen.kt`, `CaptureViewModel.kt`).
 
 ## One entrance, two outcomes
 
-There is no separate no-model entrance, and the tap no longer decides the outcome. Every tap
-queues the frame for a model. Whatever the queue gets decides what the sample is: any model
+There is no separate no-model entrance, and the tap no longer decides the outcome. Every kept
+photo is queued for a model. Whatever the queue gets decides what the sample is: any model
 answer, zero detections included, makes it `ready`, an **AI Capture** (`FrameSource.MODEL`). A
 clean field is recorded like any other AI Capture, since a negative result is still a result.
 A cancel, or both engines failing until the retry limit, makes it `manual`, a **Manual Capture**
@@ -106,8 +125,8 @@ tombstoned instead. See [`delete-sample`](delete-sample.md) and `../../constrain
 - **Login is mandatory on first launch.** Because authentication is required before entering
   the app, a valid cached local identity is guaranteed when opening an active patient session
   and capturing frames.
-- Inference now runs once per shutter tap, not on a timer. A field costs exactly one
-  inference call; there is no idle sampling burning the GPU droplet between taps.
+- Inference runs once per kept photo, not per tap and not on a timer. A retaken photo costs no
+  inference call, and there is no idle sampling burning the GPU droplet between taps.
 - **The frame cache outlives the camera binding, and that is handled at the read end.**
   `FrameSampler` is a `@Singleton` with no session knowledge and no reset — by design. A new
   session, leaving and re-entering the screen, any rebind: all of them leave the previous

@@ -9,7 +9,7 @@ commit: 2cc16989
 
 Asking the model what is in a frame.
 
-**Input** — a sample row saved by capture with `inference_state = 'queued'`.
+**Input** — a sample row [`capture`](capture.md) saved, once the medtech kept it: `inference_state = 'queued'`.
 **Output** — the same row, now `ready` with the model's predictions on it, or `manual`.
 
 **consumes** [`Session`](../objects/Session.md)
@@ -18,11 +18,14 @@ Asking the model what is in a frame.
 ## The queue
 
 Capture does not wait on a model (14zcqntj6ny). `CaptureFieldUseCase` saves the frame at once as
-`FrameSource.MODEL` with `inference_state = 'queued'` and no predictions, wakes the queue, and
-returns. The model output arrives later.
+`FrameSource.MODEL` with `inference_state = 'awaiting_review'` and no predictions, and returns.
+The queue skips it until the medtech keeps the photo on the capture screen, which moves it to
+`queued` and wakes the queue (`KeepCapturedFrameUseCase`, 14zcqnu1eg2). A retaken photo is
+deleted and never reaches either engine. The model output arrives later.
 
 - **The queue is the sample rows.** `samples.inference_state` (Room only, added at version 23)
-  is `queued` → `in_inference` → `ready`, or `manual`. There is no separate table, so the queue
+  is `awaiting_review` → `queued` → `in_inference` → `ready`, or `manual`. Only `queued` rows
+  are listed (`SampleDao.kt::getQueuedInferenceSampleIds`). There is no separate table, so the queue
   survives the app being killed and the phone rebooting.
 - **One consumer, oldest first.** `InferenceQueueProcessor` (`domain/inference/`) runs in
   WorkManager passes (`data/inference/queue/`). Every capture and every app launch appends an
