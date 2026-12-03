@@ -15,7 +15,7 @@ line references point at it.
 | KSP | 2.2.10-2.0.2 | `libs.versions.toml` `ksp` |
 | compileSdk | 36 (minor API 1) | `app/build.gradle.kts` `compileSdk` |
 | minSdk / targetSdk | 26 / 36 | `app/build.gradle.kts` `defaultConfig` |
-| App version | `versionCode 1`, `versionName 0.1.0-mvp` | `app/build.gradle.kts` `defaultConfig` |
+| App version | `versionCode 4`, `versionName 0.1.3-mvp` | `app/build.gradle.kts` `defaultConfig` |
 
 Single Gradle module: `:app` (`settings.gradle.kts` `include`). Namespace and applicationId are both
 `com.agarthavision` (`app/build.gradle.kts` `namespace`, `applicationId`).
