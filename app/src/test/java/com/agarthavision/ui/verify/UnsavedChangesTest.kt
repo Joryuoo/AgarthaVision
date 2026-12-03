@@ -211,7 +211,17 @@ class UnsavedChangesTest {
             val priorTarget = VerificationTarget(
                 frame = frames[1],
                 imageSource = com.agarthavision.domain.usecase.records.SampleImageSource.Local("path"),
-                findings = emptyList(),
+                findings = listOf(
+                    com.agarthavision.domain.usecase.verify.Finding(
+                        prediction = frames[1].predictions.first(),
+                        answers = com.agarthavision.domain.usecase.verify.VerificationAnswers(
+                            isEgg = true,
+                            isBoxCorrect = true,
+                            speciesConfirmed = true,
+                            species = com.agarthavision.domain.model.EggSpecies.ASCARIS,
+                        ),
+                    ),
+                ),
                 missedEgg = null,
                 userNote = "Existing note",
             )
@@ -233,7 +243,17 @@ class UnsavedChangesTest {
             val priorTarget = VerificationTarget(
                 frame = frames[1],
                 imageSource = com.agarthavision.domain.usecase.records.SampleImageSource.Local("path"),
-                findings = emptyList(),
+                findings = listOf(
+                    com.agarthavision.domain.usecase.verify.Finding(
+                        prediction = frames[1].predictions.first(),
+                        answers = com.agarthavision.domain.usecase.verify.VerificationAnswers(
+                            isEgg = true,
+                            isBoxCorrect = true,
+                            speciesConfirmed = true,
+                            species = com.agarthavision.domain.model.EggSpecies.ASCARIS,
+                        ),
+                    ),
+                ),
                 missedEgg = null,
                 userNote = "Existing note",
             )
