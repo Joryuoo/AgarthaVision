@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -34,6 +36,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -46,6 +50,9 @@ import com.agarthavision.domain.model.FrameSource
 import com.agarthavision.domain.usecase.verify.Finding
 import com.agarthavision.domain.usecase.verify.VerificationAnswers
 import com.agarthavision.ui.theme.AgarthaVisionTheme
+import com.agarthavision.ui.theme.DarkAgarthaColors
+import com.agarthavision.ui.theme.LightAgarthaColors
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -249,6 +256,171 @@ class VerificationSheetContentTest {
     }
 
     @Test
+    fun `AC1 - unanswered status badge avoids primary red and meets WCAG AA contrast`() {
+        fun channelLum(v: Float): Double =
+            if (v <= 0.03928f) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+
+        fun relLum(c: Color): Double =
+            0.2126 * channelLum(c.red) + 0.7152 * channelLum(c.green) + 0.0722 * channelLum(c.blue)
+
+        fun contrastRatio(fg: Color, bg: Color, base: Color): Double {
+            val resolvedBg = bg.compositeOver(base)
+            val resolvedFg = fg.compositeOver(resolvedBg)
+            val l1 = relLum(resolvedFg)
+            val l2 = relLum(resolvedBg)
+            val hi = maxOf(l1, l2)
+            val lo = minOf(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+        }
+
+        assertNotEquals(LightAgarthaColors.accent, LightAgarthaColors.goldText)
+        assertNotEquals(LightAgarthaColors.danger, LightAgarthaColors.goldText)
+        assertNotEquals(DarkAgarthaColors.accent, DarkAgarthaColors.goldText)
+        assertNotEquals(DarkAgarthaColors.danger, DarkAgarthaColors.goldText)
+
+        val lightContrast = contrastRatio(
+            LightAgarthaColors.goldText,
+            LightAgarthaColors.goldTint,
+            LightAgarthaColors.surface,
+        )
+        val darkContrast = contrastRatio(
+            DarkAgarthaColors.goldText,
+            DarkAgarthaColors.goldTint,
+            DarkAgarthaColors.surface,
+        )
+        assertTrue("Light contrast $lightContrast must be >= 4.5", lightContrast >= 4.5)
+        assertTrue("Dark contrast $darkContrast must be >= 4.5", darkContrast >= 4.5)
+    }
+
+    @Test
+    fun `AC2 - status badge tells medtech what to do and distinguishes answered states`() {
+        val current = mutableStateOf(state())
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = current.value, actions = actionsFor(Recorder()))
+            }
+        }
+
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Needs your answer")
+
+        current.value = state(
+            answers = listOf(
+                answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = true, species = EggSpecies.ASCARIS),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Answered")
+
+        current.value = state(answers = listOf(answered(isEgg = false)))
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Answered · Not an egg")
+    }
+
+    @Test
+    fun `AC2 - badge keeps asking for an answer until the confirmed detection is complete`() {
+        val current = mutableStateOf(
+            // "Different species": an egg in the right box, the suggestion rejected, no species yet.
+            state(answers = listOf(answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = false))),
+        )
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = current.value, actions = actionsFor(Recorder()))
+            }
+        }
+
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Needs your answer")
+
+        // Other species chosen but not yet named.
+        current.value = state(
+            answers = listOf(
+                answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = false, species = EggSpecies.OTHER),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE).assertTextContains("Needs your answer")
+
+        current.value = state(
+            answers = listOf(
+                answered(
+                    isEgg = true,
+                    isBoxCorrect = true,
+                    speciesConfirmed = false,
+                    species = EggSpecies.OTHER,
+                    otherSpeciesText = "Taenia",
+                ),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE).assertTextContains("Answered")
+    }
+
+    @Test
+    fun `AC3 - unanswered detection reads as a question with matching answer options`() {
+        setContent(state())
+
+        composeRule.onNodeWithText("Is this detection correct?").performScrollTo().assertIsDisplayed()
+        sheetNode(VerifyTestTags.CONFIRM_DETECTION).assertTextContains("Confirm detection")
+        sheetNode(VerifyTestTags.CHANGE_SPECIES).assertTextContains("Different species")
+        sheetNode(VerifyTestTags.REJECT_DETECTION).assertTextContains("Not an egg")
+    }
+
+    @Test
+    fun `AC3 - unrecognized model class asks generic egg question without different species`() {
+        val unknownFrame = frame().copy(
+            predictions = listOf(Prediction("UnknownParasite", 0.7f, 100f, 100f, 50f, 50f)),
+        )
+        setContent(state(frame = unknownFrame))
+
+        composeRule.onNodeWithText("Is there a parasitic egg in this box?").performScrollTo().assertIsDisplayed()
+        sheetNode(VerifyTestTags.CONFIRM_DETECTION).assertIsDisplayed()
+        sheetNode(VerifyTestTags.REJECT_DETECTION).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.CHANGE_SPECIES).assertDoesNotExist()
+        composeRule.onNodeWithText("AI suggestion:").assertDoesNotExist()
+    }
+
+    @Test
+    fun `AC4 - Different species is an answer button with touch target at least as large as others`() {
+        val r = setContent(state())
+
+        val confirmBounds = sheetNode(VerifyTestTags.CONFIRM_DETECTION).assertIsDisplayed().getBoundsInRoot()
+        val changeNode = sheetNode(VerifyTestTags.CHANGE_SPECIES).assertIsDisplayed()
+        val changeBounds = changeNode.getBoundsInRoot()
+        val rejectBounds = sheetNode(VerifyTestTags.REJECT_DETECTION).assertIsDisplayed().getBoundsInRoot()
+
+        assertTrue("Change species height ${changeBounds.height} must be >= 48.dp", changeBounds.height >= 48.dp)
+        assertEquals(confirmBounds.width, changeBounds.width)
+        assertTrue(changeBounds.height >= confirmBounds.height)
+        assertTrue(changeBounds.height >= rejectBounds.height)
+
+        changeNode.performClick()
+        assertEquals(listOf(0), r.confirmedDetections)
+        assertEquals(listOf(false), r.speciesConfirmed)
+    }
+
+    @Test
+    fun `AC5 - species suggestion appears once on the detection card without Model subtitle`() {
+        val hookwormFrame = frame().copy(
+            predictions = listOf(Prediction("Hookworm", 0.9f, 100f, 100f, 50f, 50f)),
+        )
+        setContent(state(frame = hookwormFrame))
+
+        composeRule.onNodeWithText("AI suggestion:").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Model: Hookworm").assertDoesNotExist()
+        composeRule.onAllNodes(
+            hasText("Hookworm").and(hasAnyAncestor(hasTestTag(VerifyTestTags.CURRENT_DETECTION_CARD))),
+        ).assertCountEquals(1)
+    }
+
+    /** AC7: Confirming a correct detection is 1-tap; tapping outside buttons does nothing. */
+    @Test
     fun `tapping 1-tap confirm button reports confirmation`() {
         val r = setContent(state())
 
@@ -272,9 +444,13 @@ class VerificationSheetContentTest {
     fun `tapping unanswered detection card outside buttons does not confirm`() {
         val r = setContent(state())
 
-        question(VerifyTestTags.QUESTION_Q1).performClick()
+        question(VerifyTestTags.QUESTION_Q1).performTouchInput {
+            click(Offset(centerX, 8f))
+        }
+        composeRule.onNodeWithText("Is this detection correct?").performClick()
 
         assertTrue(r.confirmedDetections.isEmpty())
+        assertTrue(r.rejectedDetections.isEmpty())
         assertTrue(r.q1.isEmpty())
     }
 
@@ -717,7 +893,7 @@ class VerificationSheetContentTest {
     }
 
     /**
-     * A single-box frame keeps the cycle controls and dims both ends.
+     * AC6: A single-box frame keeps the cycle controls and clearly dims both ends.
      *
      * They used to be hidden below two boxes. Present-and-dead is the same rule the sample
      * cycle above already follows, and one rule for both is what keeps the row from moving
@@ -1452,6 +1628,82 @@ class VerificationSheetContentTest {
         setContent(state())
 
         composeRule.onNodeWithTag(VerifyTestTags.LEAVE_DIALOG_CONFIRM).assertDoesNotExist()
+    }
+
+    @Test
+    fun `top-bar back button in edit mode routes through onCancel without a local dialog`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state(),
+                    actions = actionsFor(recorder),
+                    isEditing = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(1, recorder.cancels)
+        composeRule.onNodeWithTag(VerifyTestTags.LEAVE_DIALOG_CONFIRM).assertDoesNotExist()
+        composeRule.onNodeWithTag(VerifyTestTags.DISCARD_DIALOG_CONFIRM).assertDoesNotExist()
+        composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        composeRule.onNodeWithText("Discard edits?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `leave dialog shows Keep editing and Discard in initial verification mode`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state().copy(pendingLeave = LeaveIntent.EXIT),
+                    actions = actionsFor(recorder),
+                    isEditing = false,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_DISMISS)
+            .assertIsDisplayed()
+            .assertTextContains("Keep editing")
+            .performClick()
+        assertEquals(1, recorder.dismissedLeaves)
+
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_CONFIRM)
+            .assertIsDisplayed()
+            .assertTextContains("Discard")
+            .performClick()
+        assertEquals(1, recorder.confirmedLeaves)
+    }
+
+    @Test
+    fun `leave dialog shows Keep editing and Discard edits in edit mode`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state().copy(pendingLeave = LeaveIntent.EXIT),
+                    actions = actionsFor(recorder),
+                    isEditing = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discard edits?").assertIsDisplayed()
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_DISMISS)
+            .assertIsDisplayed()
+            .assertTextContains("Keep editing")
+            .performClick()
+        assertEquals(1, recorder.dismissedLeaves)
+
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_CONFIRM)
+            .assertIsDisplayed()
+            .assertTextContains("Discard edits")
+            .performClick()
+        assertEquals(1, recorder.confirmedLeaves)
     }
 
     // While a save is in flight

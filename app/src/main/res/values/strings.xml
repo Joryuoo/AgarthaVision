@@ -205,10 +205,13 @@
     <string name="verify_close_enlarged_image">Close enlarged image</string>
     <string name="verify_confirm_detection">Confirm detection</string>
     <string name="verify_suggested_species_label">AI suggestion:</string>
-    <string name="verify_detection_species_subtitle">Model: %1$s</string>
     <string name="verify_action_change_species">Different species</string>
     <string name="verify_not_an_egg">Not an egg</string>
-    <string name="verify_unanswered_badge">UNANSWERED</string>
+    <string name="verify_unanswered_badge">Needs your answer</string>
+    <string name="verify_answered_badge">Answered</string>
+    <string name="verify_not_egg_badge">Answered · Not an egg</string>
+    <string name="verify_unanswered_question_suggested">Is this detection correct?</string>
+    <string name="verify_unanswered_question_generic">Is there a parasitic egg in this box?</string>
     <string name="verify_marked_not_egg_note">Marked as not an egg (False positive)</string>
     <plurals name="verify_unanswered_remaining">
         <item quantity="one">%1$d detection needs an answer</item>
@@ -255,10 +258,6 @@
     <string name="verify_sample_out_of_queue">Verified sample · Editable</string>
     <string name="verify_manual_title">Label sample</string>
     <string name="verify_editing_title">Editing sample</string>
-    <string name="verify_discard_changes_title">Discard changes?</string>
-    <string name="verify_discard_changes_body">You have unsaved changes that will be lost if you leave without saving.</string>
-    <string name="verify_discard_changes_confirm">Discard</string>
-    <string name="verify_discard_changes_keep">Keep editing</string>
     <string name="verify_submit">Submit</string>
     <string name="verify_cancel">Cancel</string>
     <string name="verify_submitting">Submitting…</string>
