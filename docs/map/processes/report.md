@@ -1,8 +1,8 @@
 ---
 type: process
 status: verified
-verified: 2026-12-01
-commit: 290013e6
+verified: 2026-12-03
+commit: 8c55fbda
 ---
 
 # report
@@ -46,7 +46,7 @@ over.
    - **Wholly negative session:** A session with 0 eggs across all fields is a valid result (`0–0 LPF`) and generates a report stating no parasites found.
    - **No verified field yet:** Not a negative result. No report can be generated, and Session Detail's LPF card says no field has been verified instead of "No parasites found" (`SessionDetailScreen.kt::LpfHeroCard`, `14zcqntk7bg`).
 6. **Normalise species** to canonical names.
-7. **Resolve the patient header.** Name (adjusted according to `ReportConfig.kt::PatientNameOption`: `SHOW`, `CENSOR`, or `EXCLUDE`), sex, age (computed at the same instant as the report's `generatedAt`), and the full address via `PsgcBarangay.kt::PsgcBarangay` (or the raw PSGC code when it no longer resolves — the same display form the patient report and the session patient card use) are assembled into a `ReportPatient` (`GenerateSessionReportUseCase.kt::GenerateSessionReportUseCase`).
+7. **Resolve the patient header and reviewer identity.** Name (adjusted according to `ReportConfig.kt::PatientNameOption`: `SHOW`, `CENSOR`, or `EXCLUDE`), sex, age (computed at the same instant as the report's `generatedAt`), and the full address via `PsgcBarangay.kt::PsgcBarangay` (or the raw PSGC code when it no longer resolves — the same display form the patient report and the session patient card use) are assembled into a `ReportPatient` (`GenerateSessionReportUseCase.kt::GenerateSessionReportUseCase`). Across all four generation and preview use cases, the reviewer name comes from `ReportOrganizationUtils.kt::resolveGeneratedByName` (cached real `LocalIdentity.displayName`, falling back to email then user id, never `'Pending Profile Setup'`).
 8. **Build the PDF.** `ReportPdfBuilder.kt::ReportPdfBuilder` builds the clinical document; `AndroidReportPdfRenderer.kt::AndroidReportPdfRenderer` draws it using `PdfChrome.kt::PdfChrome`. PDF is the only format (86d4be47c).
 9. **Write the file** to `Documents/AgarthaVision/` (`DocumentsReportFileStore.kt::DocumentsReportFileStore`).
 10. **Insert the row** with `supabase_status = pending`, then push it inline. `SyncReportUseCase.kt::SyncReportUseCase` pushes the row and uploads the PDF to the `reports` bucket (see [`sync`](sync.md) and [`StorageObject`](../objects/StorageObject.md)), and `SyncScheduler.kt::SyncScheduler` is the fallback when that push cannot land.

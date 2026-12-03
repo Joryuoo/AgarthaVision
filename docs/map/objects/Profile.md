@@ -1,8 +1,8 @@
 ---
 type: object
 status: verified
-verified: 2026-11-05
-commit: 2cc16989
+verified: 2026-12-03
+commit: 8c55fbda
 entity: supabase/migrations/0001_init.sql
 ---
 
@@ -165,18 +165,23 @@ can be audited in Supabase via `WHERE full_name = 'Pending Profile Setup'`.
   login would again fail for every medtech who authored a row.
 
 **Does not hit**
-- The Android app's login flow. It reads `auth.users` metadata for a display name
-  (`SupabaseAuthRepository.kt::cacheIdentity`), never the `profiles` row.
-- Room, for a new column. The one client read (`ProfileRemoteDataSource.kt::fetchColleagues`)
-  names its columns, `id` and `full_name`, so adding one changes nothing on the phone. Renaming
-  either of those does: it breaks the pull, and the `colleagues` cache above mirrors them.
+- Room, for a new column. The client reads (`ProfileRemoteDataSource.kt::fetchOwnFullName`,
+  `ProfileRemoteDataSource.kt::fetchColleagues`) name their columns, `id` and `full_name`, so
+  adding one changes nothing on the phone. Renaming either of those does: it breaks both the
+  own-profile refresh and the colleague pull (`colleagues` cache above mirrors them).
 
 ## Surfaces
 
-Written by the Postgres trigger only. Read by RLS policies, and by the pull for colleagues'
-names, which a colleague's read-only record shows as its author. **No sync writes it, no
-report includes it, and nothing on the phone reads `role` or `super_admins`.** Super admin has
-no UI anywhere in the app.
+Written by the Postgres trigger only. Read by RLS policies, by sign-in and online sync for the
+signed-in medtech's own `full_name` (`SupabaseAuthRepository.kt::signIn`,
+`SupabaseAuthRepository.kt::refreshProfileAndBranding`, `SyncWorker.kt::doWork`,
+`ProfileRemoteDataSource.kt::fetchOwnFullName` → `LocalIdentityCache.kt::saveDisplayName`,
+ignoring blank and `'Pending Profile Setup'` placeholders), and by the pull for colleagues' names,
+which a colleague's read-only record shows as its author. Reports carry the cached real
+`LocalIdentity.displayName` via `ReportOrganizationUtils.kt::resolveGeneratedByName`, falling back
+to email or user id when unknown and never using `'Pending Profile Setup'`. **No sync writes
+`profiles`, and nothing on the phone reads `role` or `super_admins`.** Super admin has no UI
+anywhere in the app.
 
 ## See
 
