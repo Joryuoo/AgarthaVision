@@ -32,8 +32,17 @@ sync attempt.
    capture (`CancelInferenceUseCase`). The result replaces the spinner in place when it lands.
 3. **Review each model box — unanswered by default.** On first verification, each model detection
    opens unanswered (`answers.isEgg == null`), requiring explicit medtech interaction before
-   submitting. Detections provide 1-tap confirmation ("Confirm detection") or rejection ("Not an
-   egg"). Once confirmed as an egg, three statements display: Q1 "There is a parasitic egg in
+   submitting. `VerificationSheet.kt::VerificationCurrentDetection` renders a
+   `::DetectionStatusBadge` ("Needs your answer" in gold, "Answered" in green, or
+   "Answered · Not an egg" in neutral stone) above the body. It reads "Answered" only once
+   `Finding.isComplete` holds, so a detection confirmed as an egg whose species is still
+   missing ("Different species", an unmapped class, an unnamed Other) keeps "Needs your
+   answer", matching the footer's count, and `ModalSheetComponents.kt::CycleButton`
+   clearly dims disabled navigation arrows on single-detection frames. Unanswered detections
+   show `VerificationSheet.kt::UnansweredDetectionPrompt` with the AI suggestion once (binomials
+   italicised per C11), a question ("Is this detection correct?" or "Is there a parasitic egg in
+   this box?"), and equal-weight full-width actions ("Confirm detection", "Different species",
+   "Not an egg"). Once confirmed as an egg, three statements display: Q1 "There is a parasitic egg in
    this box", Q2 "The bounding box is correctly placed", Q3 "This egg is <species>"
    (`VerificationSheet.kt::CheckQuestion`). Unchecking Q1 hides the rest and marks the detection
    as not an egg. Unchecking Q2 keeps Q3 visible — a misplaced box still holds a countable egg — and
