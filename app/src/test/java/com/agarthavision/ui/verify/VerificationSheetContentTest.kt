@@ -323,6 +323,46 @@ class VerificationSheetContentTest {
     }
 
     @Test
+    fun `AC2 - badge keeps asking for an answer until the confirmed detection is complete`() {
+        val current = mutableStateOf(
+            // "Different species": an egg in the right box, the suggestion rejected, no species yet.
+            state(answers = listOf(answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = false))),
+        )
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = current.value, actions = actionsFor(Recorder()))
+            }
+        }
+
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Needs your answer")
+
+        // Other species chosen but not yet named.
+        current.value = state(
+            answers = listOf(
+                answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = false, species = EggSpecies.OTHER),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE).assertTextContains("Needs your answer")
+
+        current.value = state(
+            answers = listOf(
+                answered(
+                    isEgg = true,
+                    isBoxCorrect = true,
+                    speciesConfirmed = false,
+                    species = EggSpecies.OTHER,
+                    otherSpeciesText = "Taenia",
+                ),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE).assertTextContains("Answered")
+    }
+
+    @Test
     fun `AC3 - unanswered detection reads as a question with matching answer options`() {
         setContent(state())
 

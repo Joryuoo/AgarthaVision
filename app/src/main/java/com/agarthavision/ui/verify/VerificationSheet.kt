@@ -621,7 +621,8 @@ internal fun VerificationCurrentDetection(
     frame: FlaggedFrame,
 ) {
     val currentPrediction = frame.predictions.getOrNull(state.currentDetectionIndex)
-    val currentAnswers = state.findings.getOrNull(state.currentDetectionIndex)?.answers
+    val currentFinding = state.findings.getOrNull(state.currentDetectionIndex)
+    val currentAnswers = currentFinding?.answers
     val boxCount = frame.predictions.size
     Column(
         modifier = Modifier
@@ -654,6 +655,7 @@ internal fun VerificationCurrentDetection(
 
         DetectionStatusBadge(
             isEgg = currentAnswers?.isEgg,
+            isComplete = currentFinding?.isComplete == true,
             modifier = Modifier.padding(bottom = 10.dp),
         )
 
@@ -878,26 +880,32 @@ private fun BoundingBoxesToggle(checked: Boolean, onToggle: () -> Unit) {
     }
 }
 
+/**
+ * The current detection's state, matching the footer's "needs an answer" count: a detection
+ * confirmed as an egg still needs its answer until its species (and any stage or free text)
+ * is filled in, so it only reads "Answered" once [isComplete] holds (14zcqntz9jj).
+ */
 @Composable
 private fun DetectionStatusBadge(
     isEgg: Boolean?,
+    isComplete: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = AgarthaTheme.colors
-    val spec = when (isEgg) {
-        null -> StatusBadgeSpec(
+    val spec = when {
+        isEgg == null || (isEgg && !isComplete) -> StatusBadgeSpec(
             containerColor = colors.goldTint,
             contentColor = colors.goldText,
             icon = Icons.Outlined.Schedule,
             labelRes = R.string.verify_unanswered_badge,
         )
-        true -> StatusBadgeSpec(
+        isEgg -> StatusBadgeSpec(
             containerColor = colors.successTint,
             contentColor = colors.successText,
             icon = Icons.Outlined.CheckCircle,
             labelRes = R.string.verify_answered_badge,
         )
-        false -> StatusBadgeSpec(
+        else -> StatusBadgeSpec(
             containerColor = colors.surfaceMuted,
             contentColor = colors.textPrimary,
             icon = Icons.Outlined.Block,

@@ -18,7 +18,9 @@ Verify any entry with `git log --oneline --reverse`.
 - **State label (`DetectionStatusBadge`).** Replaces the red all-caps `UNANSWERED` pill with a
   gold-tinted `"Needs your answer"` badge (`goldTint` / `goldText`, 5.82:1 light / 8.13:1 dark)
   on its own row, and pairs it with clear answered states (`"Answered"` in `successTint` /
-  `successText`, `"Answered · Not an egg"` in `surfaceMuted` / `textPrimary`).
+  `successText`, `"Answered · Not an egg"` in `surfaceMuted` / `textPrimary`). `"Answered"` shows only
+  once the detection is complete, so a confirmed egg still missing its species (for example
+  after `"Different species"`) keeps `"Needs your answer"`, matching the footer count.
 - **Question wording & equal-weight options (`UnansweredDetectionPrompt`).** Shows `"AI suggestion: <Species>"`
   once on the card (binomials italicised only per C11, removing the duplicate `"Model:"` header
   subtitle), asks `"Is this detection correct?"` (or `"Is there a parasitic egg in this box?"`

@@ -34,7 +34,10 @@ sync attempt.
    opens unanswered (`answers.isEgg == null`), requiring explicit medtech interaction before
    submitting. `VerificationSheet.kt::VerificationCurrentDetection` renders a
    `::DetectionStatusBadge` ("Needs your answer" in gold, "Answered" in green, or
-   "Answered · Not an egg" in neutral stone) above the body, and `ModalSheetComponents.kt::CycleButton`
+   "Answered · Not an egg" in neutral stone) above the body. It reads "Answered" only once
+   `Finding.isComplete` holds, so a detection confirmed as an egg whose species is still
+   missing ("Different species", an unmapped class, an unnamed Other) keeps "Needs your
+   answer", matching the footer's count, and `ModalSheetComponents.kt::CycleButton`
    clearly dims disabled navigation arrows on single-detection frames. Unanswered detections
    show `VerificationSheet.kt::UnansweredDetectionPrompt` with the AI suggestion once (binomials
    italicised per C11), a question ("Is this detection correct?" or "Is there a parasitic egg in
