@@ -1454,6 +1454,82 @@ class VerificationSheetContentTest {
         composeRule.onNodeWithTag(VerifyTestTags.LEAVE_DIALOG_CONFIRM).assertDoesNotExist()
     }
 
+    @Test
+    fun `top-bar back button in edit mode routes through onCancel without a local dialog`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state(),
+                    actions = actionsFor(recorder),
+                    isEditing = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(1, recorder.cancels)
+        composeRule.onNodeWithTag(VerifyTestTags.LEAVE_DIALOG_CONFIRM).assertDoesNotExist()
+        composeRule.onNodeWithTag(VerifyTestTags.DISCARD_DIALOG_CONFIRM).assertDoesNotExist()
+        composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        composeRule.onNodeWithText("Discard edits?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `leave dialog shows Keep editing and Discard in initial verification mode`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state().copy(pendingLeave = LeaveIntent.EXIT),
+                    actions = actionsFor(recorder),
+                    isEditing = false,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_DISMISS)
+            .assertIsDisplayed()
+            .assertTextContains("Keep editing")
+            .performClick()
+        assertEquals(1, recorder.dismissedLeaves)
+
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_CONFIRM)
+            .assertIsDisplayed()
+            .assertTextContains("Discard")
+            .performClick()
+        assertEquals(1, recorder.confirmedLeaves)
+    }
+
+    @Test
+    fun `leave dialog shows Keep editing and Discard edits in edit mode`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state().copy(pendingLeave = LeaveIntent.EXIT),
+                    actions = actionsFor(recorder),
+                    isEditing = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discard edits?").assertIsDisplayed()
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_DISMISS)
+            .assertIsDisplayed()
+            .assertTextContains("Keep editing")
+            .performClick()
+        assertEquals(1, recorder.dismissedLeaves)
+
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_CONFIRM)
+            .assertIsDisplayed()
+            .assertTextContains("Discard edits")
+            .performClick()
+        assertEquals(1, recorder.confirmedLeaves)
+    }
+
     // While a save is in flight
 
     @Test
