@@ -32,7 +32,7 @@ class LocalIdentityCacheTest {
     }
 
     @Test
-    fun `legacy identity keys open without branding and default to pending profile`() = runTest {
+    fun `legacy identity keys open without branding and leave displayName null`() = runTest {
         fakeDataStore.state.value = mutablePreferencesOf(
             USER_ID_KEY to "user-123",
             EMAIL_KEY to "medtech@citu.edu",
@@ -44,10 +44,63 @@ class LocalIdentityCacheTest {
             LocalIdentity(
                 userId = "user-123",
                 email = "medtech@citu.edu",
-                displayName = LocalIdentity.PENDING_PROFILE_PLACEHOLDER,
+                displayName = null,
             ),
             identity,
         )
+    }
+
+    @Test
+    fun `observeIdentity returns null displayName when stored value is placeholder or blank`() = runTest {
+        for (raw in listOf(LocalIdentity.PENDING_PROFILE_PLACEHOLDER, " pending profile setup ", "   ")) {
+            fakeDataStore.state.value = mutablePreferencesOf(
+                USER_ID_KEY to "user-123",
+                EMAIL_KEY to "medtech@citu.edu",
+                DISPLAY_NAME_KEY to raw,
+            )
+
+            assertNull(cache.observeIdentity().first()?.displayName)
+        }
+    }
+
+    @Test
+    fun `saveIdentity filters null, blank, and placeholder display names`() = runTest {
+        for (raw in listOf(null, "   ", LocalIdentity.PENDING_PROFILE_PLACEHOLDER)) {
+            cache.saveIdentity(USER, "medtech@citu.edu", raw)
+            assertNull(cache.observeIdentity().first()?.displayName)
+        }
+    }
+
+    @Test
+    fun `saveIdentity clears previous account displayName when switching accounts`() = runTest {
+        cache.saveIdentity(USER, "medtech@citu.edu", "Maria Santos")
+        cache.saveIdentity("user-2", "other@citu.edu", null)
+
+        assertNull(cache.observeIdentity().first()?.displayName)
+    }
+
+    @Test
+    fun `saveIdentity for same account with null metadata preserves cached real displayName`() = runTest {
+        cache.saveIdentity(USER, "medtech@citu.edu", "Maria Santos")
+        cache.saveIdentity(USER, "medtech@citu.edu", null)
+
+        assertEquals("Maria Santos", cache.observeIdentity().first()?.displayName)
+    }
+
+    @Test
+    fun `saveDisplayName caches trimmed name, clears placeholder, and ignores stale sessions`() = runTest {
+        cache.saveIdentity(USER, "medtech@citu.edu", null)
+        cache.saveDisplayName(USER, "  Maria Santos  ") { true }
+        assertEquals("Maria Santos", cache.observeIdentity().first()?.displayName)
+
+        cache.saveDisplayName("user-2", "Other User") { true }
+        assertEquals("Maria Santos", cache.observeIdentity().first()?.displayName)
+
+        cache.saveDisplayName(USER, "Stale Session") { false }
+        assertEquals("Maria Santos", cache.observeIdentity().first()?.displayName)
+
+        cache.saveDisplayName(USER, LocalIdentity.PENDING_PROFILE_PLACEHOLDER) { true }
+        assertNull(cache.observeIdentity().first()?.displayName)
     }
 
     @Test
