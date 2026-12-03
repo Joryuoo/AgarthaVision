@@ -384,6 +384,20 @@ class FetchRemoteDataUseCaseTest {
         verify(initialFetchStateStore).markCompleted("user-1")
     }
 
+    @Test
+    fun `online pull refreshes own profile name and branding without failing pass on error`() = runTest {
+        setupOnlineSignedIn()
+        stubEmptyPulls()
+
+        val successResult = useCase.invoke()
+        verify(authRepository).refreshProfileAndBranding()
+        assertTrue((successResult.getOrThrow() as FetchSummary.Ran).isComplete)
+
+        whenever(authRepository.refreshProfileAndBranding()).thenThrow(RuntimeException("network glitch"))
+        val failureTolerantResult = useCase.invoke()
+        assertTrue((failureTolerantResult.getOrThrow() as FetchSummary.Ran).isComplete)
+    }
+
     // ── Scope: the user's own patients and nothing else (14zcqntjt3p) ────────
     //
     // An org admin's policies hand them their whole laboratory. These pin that the pull never

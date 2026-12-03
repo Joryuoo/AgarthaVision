@@ -15,8 +15,6 @@ import androidx.compose.animation.core.tween
 import com.agarthavision.ui.icons.AgarthaIcons
 import com.agarthavision.ui.icons.ArrowBackIosNew
 import com.agarthavision.ui.icons.LabProfile
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material3.Icon
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
@@ -52,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.Modifier
@@ -64,6 +63,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -86,7 +88,6 @@ import com.agarthavision.ui.theme.AgarthaSpacing
 import com.agarthavision.ui.theme.AgarthaTheme
 import com.agarthavision.ui.theme.AppColors
 import com.agarthavision.ui.theme.DialogShape
-import com.agarthavision.ui.verify.VerificationSheet
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -143,12 +144,15 @@ internal fun Shutter(
         modifier = Modifier
             .size(ShutterSize)
             .shadow(28.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.25f))
-            .background(Color.White, CircleShape)
+            .border(4.dp, Color.White, CircleShape)
             .semantics {
                 contentDescription = description
                 role = Role.Button
             }
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            // The gap between ring and disc is what makes it read as a camera shutter.
+            .padding(8.dp)
+            .background(Color.White, CircleShape),
     )
 }
 
@@ -185,19 +189,41 @@ internal fun IconButtonGlass(
  * a "needs review" number into a "how much is in here" number.
  */
 @Composable
-private fun VerificationQueueButton(
+internal fun VerificationQueueButton(
     count: Int,
+    thumbnail: ByteArray?,
     onClick: () -> Unit,
 ) {
-    Box {
-        IconButtonGlass(
-            // Was a check stroke with the surrounding box hand-drawn through `drawExtras`.
-            // FactCheck is that glyph, and it is already what Session Detail uses for the
-            // same "go and review these frames" action.
-            icon = Icons.AutoMirrored.Outlined.FactCheck,
-            contentDescription = stringResource(R.string.capture_verify_action_desc),
-            onClick = onClick,
-        )
+    val verifyDesc = stringResource(R.string.capture_verify_action_desc)
+    val awaitingDesc = pluralStringResource(R.plurals.capture_frames_awaiting_review, count, count)
+    val thumbShape = RoundedCornerShape(13.dp)
+    Box(
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = verifyDesc
+            stateDescription = awaitingDesc
+            role = Role.Button
+        },
+    ) {
+        // Camera-app style gallery thumbnail: the newest unreviewed frame, or an empty glass
+        // square when there is none.
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .shadow(14.dp, thumbShape, spotColor = Color.Black.copy(alpha = 0.35f))
+                .clip(thumbShape)
+                .background(GlassFill)
+                .border(1.5.dp, Color.White.copy(alpha = 0.85f), thumbShape)
+                .clickable(onClickLabel = verifyDesc, onClick = onClick),
+        ) {
+            if (thumbnail != null) {
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
         if (count > 0) {
             Box(
@@ -238,8 +264,6 @@ fun CaptureScreen(
     val toastState = rememberAgarthaToastState()
     val context = LocalContext.current
     val view = LocalView.current
-    val detectionView = stringResource(R.string.capture_detection_view)
-    val frameCapturedMessage = stringResource(R.string.capture_frame_captured_message)
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
@@ -274,29 +298,6 @@ fun CaptureScreen(
         }
     }
 
-    // One confirmation per successful tap, driven by the tap's own outcome rather than by
-    // watching the queue: a Room-backed list moves on its own, and a toast derived from its head
-    // announced frames the medtech had not just captured. Exactly one toast fires per capture —
-    // a frame with detections does not get a second, competing message.
-    LaunchedEffect(viewModel) {
-        viewModel.events.collect { event ->
-            when (event) {
-                is CaptureEvent.FrameCaptured -> {
-                    val outcome = event.outcome
-                    toastState.show(
-                        // One message for every tap: the frame is saved, and whether a model
-                        // answers is decided later by the inference queue. Each tap replaces
-                        // the last toast, so a quick series of captures confirms each one.
-                        message = frameCapturedMessage,
-                        variant = AgarthaToastVariant.Default,
-                        actionLabel = detectionView,
-                        onAction = { viewModel.onCapturedFrameToastTap(outcome.sampleId) },
-                    )
-                }
-            }
-        }
-    }
-
     // Surface capture errors ("No active session", "Waiting for a live frame", or an
     // unexpected inference/persist failure) as a destructive toast, then clear the latch
     // so the same error can fire again on the next tap.
@@ -318,6 +319,33 @@ fun CaptureScreen(
     // (level with the back button and session pill) while the full banner sits below. Resets
     // to expanded each time the connection is freshly lost.
     var bannerCollapsed by remember(state.isConnectionLost) { mutableStateOf(false) }
+
+    // Banner and toast are stacked in one column rather than both being pinned to the same
+    // offset - they could previously occupy the same band at once, because a shutter tap still
+    // records a frame while the connection-loss banner is latched. The same column is drawn
+    // inside the keep-or-retake review while a photo is waiting, so neither is ever hidden.
+    val notices: @Composable (Modifier) -> Unit = { columnModifier ->
+        Column(
+            modifier = columnModifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConnectionLossBanner(
+                visible = state.isConnectionLost && !bannerCollapsed,
+                isProbing = state.isProbingConnection,
+                onResume = viewModel::resumeConnection,
+                onCollapse = { bannerCollapsed = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+            )
+            AgarthaToastHost(
+                state = toastState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            )
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -397,34 +425,6 @@ fun CaptureScreen(
             }
         }
 
-        // The row beneath the top chrome. Banner and toast are stacked in one column rather
-        // than both being pinned to the same offset - they could previously occupy the same
-        // band at once, because a shutter tap still records a frame while the connection-loss
-        // banner is latched. That was acknowledged in a comment and deferred; this is it.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .padding(top = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ConnectionLossBanner(
-                visible = state.isConnectionLost && !bannerCollapsed,
-                isProbing = state.isProbingConnection,
-                onResume = viewModel::resumeConnection,
-                onCollapse = { bannerCollapsed = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-            )
-            AgarthaToastHost(
-                state = toastState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-            )
-        }
-
         // Bottom chrome (77b5 style)
         Row(
             modifier = Modifier
@@ -445,8 +445,13 @@ fun CaptureScreen(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
+                // Keyed on the id: each Room emission re-reads fresh byte arrays, which would
+                // otherwise make the thumbnail reload and flicker.
+                val head = state.flaggedFrames.firstOrNull()
+                val thumbnail = remember(head?.sampleId) { head?.jpegBytes?.takeIf { it.isNotEmpty() } }
                 VerificationQueueButton(
                     count = state.flaggedFrames.size,
+                    thumbnail = thumbnail,
                     onClick = onVerifyQueueClick,
                 )
             }
@@ -473,16 +478,20 @@ fun CaptureScreen(
             }
         }
 
-    }
-
-    val target = state.verificationTarget
-    if (target != null) {
-        // One screen for both sources. What makes a sample "AI" is simply that it has model
-        // output, which the sheet reads off the frame itself.
-        VerificationSheet(
-            frame = target,
-            onDismiss = viewModel::onVerificationDismissed,
-        )
+        val reviewPhoto = state.reviewPhoto
+        if (reviewPhoto == null) {
+            // The row beneath the top chrome.
+            notices(Modifier.align(Alignment.TopCenter).padding(top = 108.dp))
+        } else {
+            // Keep or retake the photo just taken (14zcqnu1eg2). Covers the shutter until it is
+            // answered; the banner and toast move inside it so they stay visible.
+            CaptureReviewOverlay(
+                photo = reviewPhoto,
+                onKeep = viewModel::onKeep,
+                onRetake = viewModel::onRetakeConfirmed,
+                notices = { notices(Modifier) },
+            )
+        }
     }
 }
 

@@ -19,16 +19,20 @@ as working.
   (`domain/usecase/auth/ResolveAuthGateUseCase.kt`). Unowned local data and deferred-claim
   flows (`ClaimLocalDataUseCase`, `claim_exempt`) have been removed; all rows have an owner
   from the moment they are created.
-- **Cached local identity.** The signed-in user id, email, and display name are cached in
-  DataStore so offline work is attributed to the last medtech
-  (`data/repository/SupabaseAuthRepository.kt::cacheIdentity`).
+- **Cached local identity.** The signed-in user id, email, real display name (fetched from
+  `profiles.full_name` with auth metadata fallback), and active laboratory branding are cached
+  in DataStore so offline work and reports carry the last medtech's identity
+  (`data/repository/LocalIdentityCache.kt::saveIdentity`,
+  `data/repository/SupabaseAuthRepository.kt::refreshProfileAndBranding`).
 - **Sign-out** revokes the Supabase token *and* clears the cached identity, returning the
   device to the signed-out state. `domain/usecase/auth/SignOutUseCase.kt`,
   `data/repository/SupabaseAuthRepository.kt::signOut`.
 - **Change password** from Settings (14zcqntjph9): current password, new, confirm. Online only;
   offline the screen says so and the button is disabled. The current password is checked first,
   and a wrong one is refused on its field. This phone stays signed in and local data is
-  untouched; other devices need the new password. `ui/settings/ChangePasswordScreen.kt`,
+  untouched; other devices need the new password. A live strength meter and tips advise on the
+  new password but never block it; the server still decides. `ui/settings/ChangePasswordScreen.kt`,
+  `ui/settings/PasswordStrength.kt`,
   `domain/usecase/auth/ChangePasswordUseCase.kt`,
   `data/repository/SupabaseAuthRepository.kt::changePassword`.
 - **Human check on sign-in** (14zcqntnqxf). Sign-in and the password change send a Cloudflare
@@ -111,9 +115,12 @@ as working.
   and frame cache; tapping the shutter triggers `CaptureFieldUseCase` once for that field
   (`core/camera/CameraManager.kt`, `core/camera/FrameSampler.kt`, `ui/capture/CaptureViewModel.kt`).
   Continuous/timed auto-sampling is removed.
-- **Capture saves at once; inference runs in the background.** The tap saves the frame queued for
-  a model and returns. `InferenceQueueProcessor` gives it a model output later, one frame at a
-  time: the self-hosted FastAPI container first (`data/inference/RemoteInferenceEngine.kt`), the
+- **Keep or retake before inference.** Each photo covers the camera until the medtech taps Keep
+  or Retake (`ui/capture/CaptureReviewOverlay.kt`). Retake deletes it after a confirm; it never
+  reaches a model. A photo left waiting survives the app being killed (14zcqnu1eg2).
+- **Capture saves at once; inference runs in the background.** The tap saves the frame awaiting
+  review and returns; Keep queues it. `InferenceQueueProcessor` gives a kept frame a model output
+  later, one frame at a time: the self-hosted FastAPI container first (`data/inference/RemoteInferenceEngine.kt`), the
   bundled on-device model when the container cannot be reached
   (`data/inference/ondevice/OnDeviceInferenceEngine.kt`), with a circuit breaker so a dead
   server is not retried on every frame. Any model answer, zero detections included, makes an
@@ -124,9 +131,12 @@ as working.
 
 ### Validation (human-in-the-loop)
 - **Unanswered model detections by default.** Each detected box opens unanswered on first
-  verification (`isEgg = null`), requiring explicit medtech action before submission. A
-  correct detection can be fully confirmed in a single tap via "Confirm detection", or rejected
-  in a single tap via "Not an egg". Detections confirmed as eggs display standard checkboxes:
+  verification (`isEgg = null`), requiring explicit medtech action before submission. The
+  detection card (`ui/verify/VerificationSheet.kt::VerificationCurrentDetection`) shows a
+  clear state badge ("Needs your answer", "Answered", or "Answered · Not an egg" via
+  `::DetectionStatusBadge`). Unanswered detections display the AI suggestion once, a question
+  prompt, and equal-weight 1-tap options ("Confirm detection", "Different species", and "Not an
+  egg" via `::UnansweredDetectionPrompt`). Detections confirmed as eggs display standard checkboxes:
   Q1 "There is a parasitic egg in this box", Q2 "The bounding box is correctly placed", Q3 "This
   egg is <species>" (`ui/verify/VerificationSheet.kt::CheckQuestion`). Submit is disabled while
   any detection remains unanswered, with remaining count indicated in the footer note. Clean fields
@@ -143,8 +153,8 @@ as working.
 - **Nothing is annotated while a model is still running.** A frame whose inference is queued or
   running shows "Frame is in inference", locks Add species, remarks and Submit, and offers
   "Cancel inference", which turns it into a manual capture (`ui/verify/InferencePending.kt`,
-  `domain/usecase/inference/CancelInferenceUseCase.kt`). Queue rows carry a Queued / In inference
-  / Ready / Manual badge (`ui/verify/InferenceStateBadge.kt`).
+  `domain/usecase/inference/CancelInferenceUseCase.kt`). Queue rows carry a Not kept yet / Queued /
+  In inference / Ready / Manual badge (`ui/verify/InferenceStateBadge.kt`).
 - **Verification queue.** A unified queue screen with `UNVERIFIED` and `VERIFIED` buckets
   (`domain/model/QueueSample.kt:QueueBucket`, `ui/verify/VerificationQueueScreen.kt`,
   `ui/verify/VerificationQueueViewModel.kt`). Supports batch hard-deletion of unverified frames.

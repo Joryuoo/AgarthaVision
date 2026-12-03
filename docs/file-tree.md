@@ -83,7 +83,7 @@ app/
 | `usecase/home` | Home dashboard feeds: KPIs, findings, needs-attention, recent activity, session list |
 | `usecase/patients` | Observe the patients list. Create and edit go through `PatientRepository` from the form's ViewModel (C1) |
 | `usecase/sessions` | Generate a session label, search barangays. Starting a session is `SessionManager` |
-| `usecase/capture` | Save a captured frame queued for inference, persist a flagged frame, delete one |
+| `usecase/capture` | Save a captured frame awaiting review, keep it for inference, release photos left waiting in other sessions, persist a flagged frame, delete one |
 | `usecase/inference` | Cancel a sample's inference; connection and pending-inference exception types; network error mapping |
 | `usecase/verify` | Submit verification, open target, the answer model (`VerificationAnswers`, `Finding` and its count helpers), queue observation and delete, species suggestions |
 | `usecase/sync` | The trigger-based catch-up pass in FK-safe order |
@@ -121,7 +121,7 @@ Contains no Android imports. Does import `data/` in a few boundary files — see
 | `theme/` | The design system. Raw hex exists here and nowhere else |
 | `icons/` | Material Symbols exports (`AgarthaIcons.kt`) |
 | `components/` | Shared composables: buttons, badges, bottom bar, toast, capture frame boundary, microscopy viewport, glass modifiers, `EmptyState.kt`, the Turnstile `HumanCheckWidget` and the `BiometricLockOverlay` |
-| `capture/` | The dark immersive capture screen and its connection-loss banner |
+| `capture/` | The dark immersive capture screen, its keep-or-retake review and its connection-loss banner |
 | `patients/` | Patients list, patient creation/edit form, and their ViewModels |
 | `verify/` | Verification queue with inference badges, the verification sheet (checkbox questions, Add species, pending-inference state), box overlay and draw mode, species and stage dropdowns |
 | `records/` | Records list, session detail with LPF range cards, sample detail, PDF report export and sharing |

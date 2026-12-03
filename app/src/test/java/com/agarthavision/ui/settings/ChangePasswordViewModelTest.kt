@@ -1,12 +1,15 @@
 package com.agarthavision.ui.settings
 
 import com.agarthavision.domain.model.HumanCheckConfig
+import com.agarthavision.domain.model.LocalIdentity
 import com.agarthavision.core.connectivity.ConnectivityObserver
 import com.agarthavision.domain.model.PasswordChangeResult
 import com.agarthavision.domain.usecase.auth.ChangePasswordUseCase
+import com.agarthavision.domain.usecase.auth.ObserveLocalIdentityUseCase
 import com.agarthavision.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -35,8 +38,12 @@ class ChangePasswordViewModelTest {
         whenever(it.isOnline).thenReturn(online)
     }
 
+    private val observeLocalIdentityUseCase: ObserveLocalIdentityUseCase = mock<ObserveLocalIdentityUseCase>().also {
+        whenever(it.invoke()).thenReturn(flowOf(LocalIdentity("u", "medtech@agartha.ph")))
+    }
+
     private fun viewModel(humanCheck: HumanCheckConfig = HumanCheckConfig(siteKey = "", hostname = "")) =
-        ChangePasswordViewModel(changePasswordUseCase, connectivityObserver, humanCheck)
+        ChangePasswordViewModel(changePasswordUseCase, connectivityObserver, observeLocalIdentityUseCase, humanCheck)
 
     private fun ChangePasswordViewModel.fill(current: String, new: String, confirm: String) {
         onCurrentPasswordChanged(current)
@@ -203,5 +210,38 @@ class ChangePasswordViewModelTest {
 
             assertEquals(ChangePasswordFailure.NO_CONNECTION, viewModel.state.value.failure)
             assertNull(viewModel.state.value.currentError)
+        }
+
+    @Test
+    fun `the signed-in email is exposed and kept after the change`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            whenever(changePasswordUseCase.invoke("old-pass", "new-pass", null))
+                .thenReturn(PasswordChangeResult.Changed)
+            val viewModel = viewModel()
+            advanceUntilIdle()
+            assertEquals("medtech@agartha.ph", viewModel.state.value.email)
+
+            viewModel.fill(current = "old-pass", new = "new-pass", confirm = "new-pass")
+            viewModel.onSubmit()
+            advanceUntilIdle()
+
+            assertTrue(viewModel.state.value.isChanged)
+            assertEquals("medtech@agartha.ph", viewModel.state.value.email)
+        }
+
+    @Test
+    fun `a weak-looking password still submits because strength is only advice`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            whenever(changePasswordUseCase.invoke("old-pass", "abc", null))
+                .thenReturn(PasswordChangeResult.Changed)
+            val viewModel = viewModel()
+            viewModel.fill(current = "old-pass", new = "abc", confirm = "abc")
+            assertEquals(PasswordStrengthLevel.WEAK, viewModel.state.value.strength.level)
+
+            viewModel.onSubmit()
+            advanceUntilIdle()
+
+            verify(changePasswordUseCase).invoke("old-pass", "abc", null)
+            assertTrue(viewModel.state.value.isChanged)
         }
 }

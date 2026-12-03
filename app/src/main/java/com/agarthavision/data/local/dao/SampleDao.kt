@@ -406,6 +406,44 @@ interface SampleDao {
     )
     suspend fun getQueuedInferenceSampleIds(): List<String>
 
+    /**
+     * Awaiting review → queued: the medtech kept the photo they just took (14zcqnu1eg2). Returns 0
+     * when the frame is no longer awaiting review, for example a double tap on Keep or a frame
+     * already retaken.
+     */
+    @Query(
+        """
+        UPDATE samples
+        SET inference_state = 'queued'
+        WHERE sample_id = :sampleId
+          AND inference_state = 'awaiting_review'
+          AND is_manual = 0
+          AND status = 'flagged'
+          AND deleted_at IS NULL
+        """,
+    )
+    suspend fun keepForInference(sampleId: String): Int
+
+    /**
+     * Awaiting review → queued for every frame of [userId] outside [sessionId]. A photo can only be
+     * reviewed on the capture screen of its own session, so one left waiting when the medtech moved
+     * to another session would otherwise never reach a model. Releasing it keeps it, never drops
+     * it. Returns how many frames were released.
+     */
+    @Query(
+        """
+        UPDATE samples
+        SET inference_state = 'queued'
+        WHERE inference_state = 'awaiting_review'
+          AND session_id != :sessionId
+          AND (:userId IS NULL OR user_id = :userId)
+          AND is_manual = 0
+          AND status = 'flagged'
+          AND deleted_at IS NULL
+        """,
+    )
+    suspend fun releaseAwaitingReviewOutsideSession(sessionId: String, userId: String?): Int
+
     /** Queued → in inference. Returns 0 when the frame is no longer queued. */
     @Query(
         """
@@ -491,7 +529,7 @@ interface SampleDao {
     suspend fun getEffectiveInferenceState(sampleId: String): String?
 
     /**
-     * Queued or in inference → manual, for good. Returns 0 when there was nothing pending to
+     * Awaiting review, queued or in inference → manual, for good. Returns 0 when there was nothing pending to
      * cancel, most often because the result landed first. A result arriving after this finds
      * the row manual and is refused by [completeInference].
      *
@@ -505,7 +543,7 @@ interface SampleDao {
             is_manual = 1,
             inference_model_version = 'manual'
         WHERE sample_id = :sampleId
-          AND inference_state IN ('queued', 'in_inference')
+          AND inference_state IN ('awaiting_review', 'queued', 'in_inference')
           AND is_manual = 0
           AND status = 'flagged'
         """,

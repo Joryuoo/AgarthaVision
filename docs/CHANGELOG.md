@@ -1,13 +1,87 @@
 # Changelog
 
-Reconstructed from `git log`. **One release so far:** `v0.1.0-mvp`, a pre-release published
-on GitHub Releases on 2026-11-05 with the signed APK attached
-(<https://github.com/Joryuoo/AgarthaVision/releases/tag/v0.1.0-mvp>). Its tag points at
-`036ae57`, the head of `development` that day, and matches `versionName = "0.1.0-mvp"`
-(`app/build.gradle.kts:37`). There is no release branch. What follows is grouped by the work
-that actually landed, dated from the commits themselves, not by release. Nothing here is invented.
+Reconstructed from `git log`. **Releases** are pre-releases on GitHub Releases, each with the
+signed APK attached (<https://github.com/Joryuoo/AgarthaVision/releases>):
+
+- **`v0.1.3-mvp`** (latest), cut from `main` after the Sprint 7 work (#171 to #179) was promoted.
+  It is the first release whose `versionName` / `versionCode` match the tag: `0.1.3-mvp` / `4`
+  (`app/build.gradle.kts` `defaultConfig`).
+- `v0.1.2-mvp`, published 2026-11-29 from `main` at `366a117`.
+- `v0.1.1-mvp`, published 2026-11-22 from `feat/report-qr-validation`.
+- `v0.1.0-mvp`, published 2026-11-05; its tag points at `036ae57`, the head of `development`
+  that day.
+
+`v0.1.1-mvp` and `v0.1.2-mvp` still reported `versionName = "0.1.0-mvp"`, `versionCode = 1`. There
+is no release branch. What follows is grouped by the work that actually landed, dated from the
+commits themselves, not by release. Nothing here is invented.
 
 Verify any entry with `git log --oneline --reverse`.
+
+---
+
+## feature/capture-keep-or-retake — keep or retake each photo before inference · 2026-12-03
+
+### Let the medtech keep or retake each photo before it goes to inference · `14zcqnu1eg2`
+
+- **Check every photo.** After each capture the photo covers the camera with Keep and Retake
+  (`ui/capture/CaptureReviewOverlay.kt`), with pinch zoom to judge focus. No timeout: it stays
+  until one is tapped. Replaces the 4-second thumbnail and photo viewer from #172.
+- **Only kept photos reach a model.** Capture now saves `inference_state = 'awaiting_review'`,
+  which the inference queue skips. Keep moves it to `queued` and wakes the queue
+  (`KeepCapturedFrameUseCase`); Retake deletes it after a confirm, so it is never inferred or
+  synced.
+- **Nothing is lost.** The photo under review is read from Room, so one left waiting by a killed
+  process comes back. Photos left waiting in another session are queued as kept
+  (`ReleaseAwaitingCapturesUseCase`). A waiting frame shows a "Not kept yet" queue badge.
+- **No migration.** `inference_state` is plain text in Room and local only; Supabase is
+  untouched.
+
+---
+
+## ux/clearer-unanswered-detection-card — Clearer unanswered detection card · 2026-12-03
+
+### Make the unanswered detection card clearer: state label, wording and answer options · `14zcqntz9jj`
+
+- **State label (`DetectionStatusBadge`).** Replaces the red all-caps `UNANSWERED` pill with a
+  gold-tinted `"Needs your answer"` badge (`goldTint` / `goldText`, 5.82:1 light / 8.13:1 dark)
+  on its own row, and pairs it with clear answered states (`"Answered"` in `successTint` /
+  `successText`, `"Answered · Not an egg"` in `surfaceMuted` / `textPrimary`). `"Answered"` shows only
+  once the detection is complete, so a confirmed egg still missing its species (for example
+  after `"Different species"`) keeps `"Needs your answer"`, matching the footer count.
+- **Question wording & equal-weight options (`UnansweredDetectionPrompt`).** Shows `"AI suggestion: <Species>"`
+  once on the card (binomials italicised only per C11, removing the duplicate `"Model:"` header
+  subtitle), asks `"Is this detection correct?"` (or `"Is there a parasitic egg in this box?"`
+  when unmapped), and presents `"Confirm detection"`, `"Different species"`, and `"Not an egg"`
+  as equal-width, 48dp-minimum outlined buttons inside the single detection card.
+- **Navigation controls (`CycleButton`).** Clearly dims disabled previous/next buttons when
+  viewing a single detection (`"Detection 1 of 1"`).
+
+---
+
+## feature/change-password-redesign — Change password gets the new look · 2026-12-01
+
+### Redesign the Change password screen, look and feedback only · `14zcqnu123n`
+
+- **Layout.** A maroon header (back button, title, the signed-in email) over a rounded sheet,
+  mirroring the sign-in screen; the form scrolls with the keyboard open and at large font sizes.
+- **Live strength advice.** A four-segment meter and five tips under the new password (length, lowercase and uppercase, number, symbol, different), from
+  `ui/settings/PasswordStrength.kt`. Advice only: submitting, the field checks and the server's
+  strength rules are unchanged.
+- **Feedback.** Inline errors with an icon, a gold offline notice, and a "Password updated" done
+  state. Changing a password behaves exactly as before.
+- **Icons.** `Visibility`, `VisibilityOff`, `Error` and `WifiOff` join `AgarthaIcons`.
+
+---
+
+## feature/capture-photo-preview — capture shows the photo it just took · 2026-12-01
+
+- The capture screen's "Frame captured / View" toast is replaced by a screenshot-style preview
+  thumbnail of the exact photo just taken (bottom-left, above the gallery thumbnail). Tapping it
+  opens a photo-only viewer with pinch zoom; it dismisses on its own, by close button, or by swipe.
+- The bottom-left verification queue button is now a camera-app-style gallery thumbnail of the
+  newest unreviewed frame, with the unreviewed-count badge kept.
+- `CaptureEvent` and the capture-time verification sheet are removed; `CaptureState` gains
+  `capturePreview` and `viewedPhoto`. Inference timing is unchanged.
 
 ---
 

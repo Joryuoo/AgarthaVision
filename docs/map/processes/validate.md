@@ -32,8 +32,17 @@ sync attempt.
    capture (`CancelInferenceUseCase`). The result replaces the spinner in place when it lands.
 3. **Review each model box — unanswered by default.** On first verification, each model detection
    opens unanswered (`answers.isEgg == null`), requiring explicit medtech interaction before
-   submitting. Detections provide 1-tap confirmation ("Confirm detection") or rejection ("Not an
-   egg"). Once confirmed as an egg, three statements display: Q1 "There is a parasitic egg in
+   submitting. `VerificationSheet.kt::VerificationCurrentDetection` renders a
+   `::DetectionStatusBadge` ("Needs your answer" in gold, "Answered" in green, or
+   "Answered · Not an egg" in neutral stone) above the body. It reads "Answered" only once
+   `Finding.isComplete` holds, so a detection confirmed as an egg whose species is still
+   missing ("Different species", an unmapped class, an unnamed Other) keeps "Needs your
+   answer", matching the footer's count, and `ModalSheetComponents.kt::CycleButton`
+   clearly dims disabled navigation arrows on single-detection frames. Unanswered detections
+   show `VerificationSheet.kt::UnansweredDetectionPrompt` with the AI suggestion once (binomials
+   italicised per C11), a question ("Is this detection correct?" or "Is there a parasitic egg in
+   this box?"), and equal-weight full-width actions ("Confirm detection", "Different species",
+   "Not an egg"). Once confirmed as an egg, three statements display: Q1 "There is a parasitic egg in
    this box", Q2 "The bounding box is correctly placed", Q3 "This egg is <species>"
    (`VerificationSheet.kt::CheckQuestion`). Unchecking Q1 hides the rest and marks the detection
    as not an egg. Unchecking Q2 keeps Q3 visible — a misplaced box still holds a countable egg — and
@@ -74,6 +83,15 @@ sync attempt.
     footer's Cancel button uses the same leave flow as back. It closes immediately when there
     are no changes and offers to keep editing or discard edits when there are unsaved changes
     (`VerificationSheet.kt::LeaveUnsavedChangesDialog`, `VerificationViewModel.kt::requestLeave`).
+11. **Pinned collapsible frame preview.** The sample image preview (`ui/verify/VerificationSheet.kt::VerificationFrameSection`)
+    renders full-width at scroll top, shrinks smoothly to a compact pinned height while scrolling
+    down through detection questions, and restores full size when scrolled back to the top or when
+    cycling to another sample (`ui/verify/PreviewCollapse.kt::computePreviewHeightBounds`,
+    `::resolvePreviewHeight`, `::PreviewCollapseNestedScrollConnection`,
+    `::rememberCollapsiblePreview`). On compact viewports with the software keyboard open,
+    `BoxWithConstraints` with `Modifier.imePadding()` caps preview height so remarks and custom
+    species/stage inputs remain reachable. Tapping the preview opens
+    `ui/verify/VerificationSheet.kt::EnlargedImageOverlay`.
 
 ## A colleague's sample is read-only
 

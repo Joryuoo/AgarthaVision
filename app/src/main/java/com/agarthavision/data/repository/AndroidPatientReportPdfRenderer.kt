@@ -62,6 +62,7 @@ class AndroidPatientReportPdfRenderer @Inject constructor(
                     patientName = document.header.patientDisplayName,
                     sessionOrScopeLabel = formatScope(document.header),
                     organizationName = document.header.organizationName,
+                    includeCitLogo = document.header.includeCitLogo,
                     footerParams = RedesignedFooterParams(
                         reportId = document.header.reportId,
                         pageNumber = cursor.pageNumber,
@@ -85,7 +86,12 @@ class AndroidPatientReportPdfRenderer @Inject constructor(
         document: PatientReportPdfDocument,
         appendixStartPage: Int,
     ) {
-        val letterheadBottom = PdfChrome.drawLetterhead(context, cursor.canvas, document.header.organizationName)
+        val letterheadBottom = PdfChrome.drawLetterhead(
+            context,
+            cursor.canvas,
+            document.header.organizationName,
+            includeCitLogo = document.header.includeCitLogo,
+        )
 
         val subtitle = if (document.appendixSamples.isNotEmpty()) {
             context.getString(R.string.report_pdf_subtitle_with_appendix, appendixStartPage)

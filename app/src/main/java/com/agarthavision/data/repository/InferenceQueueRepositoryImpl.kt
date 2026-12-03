@@ -26,6 +26,11 @@ class InferenceQueueRepositoryImpl @Inject constructor(
         sampleDao.requeueInterruptedInference()
     }
 
+    override suspend fun keep(sampleId: String): Boolean = sampleDao.keepForInference(sampleId) == 1
+
+    override suspend fun releaseAwaitingReview(sessionId: String, userId: String?): Int =
+        sampleDao.releaseAwaitingReviewOutsideSession(sessionId, userId)
+
     override suspend fun queuedSampleIds(): List<String> = sampleDao.getQueuedInferenceSampleIds()
 
     override suspend fun claim(sampleId: String): Boolean = sampleDao.claimForInference(sampleId) == 1

@@ -1,8 +1,8 @@
 ---
 type: process
 status: verified
-verified: 2026-11-29
-commit: 4f6d0bbc
+verified: 2026-12-03
+commit: 8c55fbda
 ---
 
 # report
@@ -46,7 +46,7 @@ over.
    - **Wholly negative session:** A session with 0 eggs across all fields is a valid result (`0–0 LPF`) and generates a report stating no parasites found.
    - **No verified field yet:** Not a negative result. No report can be generated, and Session Detail's LPF card says no field has been verified instead of "No parasites found" (`SessionDetailScreen.kt::LpfHeroCard`, `14zcqntk7bg`).
 6. **Normalise species** to canonical names.
-7. **Resolve the patient header.** Name (adjusted according to `ReportConfig.kt::PatientNameOption`: `SHOW`, `CENSOR`, or `EXCLUDE`), sex, age (computed at the same instant as the report's `generatedAt`), and the full address via `PsgcBarangay.kt::PsgcBarangay` (or the raw PSGC code when it no longer resolves — the same display form the patient report and the session patient card use) are assembled into a `ReportPatient` (`GenerateSessionReportUseCase.kt::GenerateSessionReportUseCase`).
+7. **Resolve the patient header and reviewer identity.** Name (adjusted according to `ReportConfig.kt::PatientNameOption`: `SHOW`, `CENSOR`, or `EXCLUDE`), sex, age (computed at the same instant as the report's `generatedAt`), and the full address via `PsgcBarangay.kt::PsgcBarangay` (or the raw PSGC code when it no longer resolves — the same display form the patient report and the session patient card use) are assembled into a `ReportPatient` (`GenerateSessionReportUseCase.kt::GenerateSessionReportUseCase`). Across all four generation and preview use cases, the reviewer name comes from `ReportOrganizationUtils.kt::resolveGeneratedByName` (cached real `LocalIdentity.displayName`, falling back to email then user id, never `'Pending Profile Setup'`).
 8. **Build the PDF.** `ReportPdfBuilder.kt::ReportPdfBuilder` builds the clinical document; `AndroidReportPdfRenderer.kt::AndroidReportPdfRenderer` draws it using `PdfChrome.kt::PdfChrome`. PDF is the only format (86d4be47c).
 9. **Write the file** to `Documents/AgarthaVision/` (`DocumentsReportFileStore.kt::DocumentsReportFileStore`).
 10. **Insert the row** with `supabase_status = pending`, then push it inline. `SyncReportUseCase.kt::SyncReportUseCase` pushes the row and uploads the PDF to the `reports` bucket (see [`sync`](sync.md) and [`StorageObject`](../objects/StorageObject.md)), and `SyncScheduler.kt::SyncScheduler` is the fallback when that push cannot land.
@@ -56,6 +56,7 @@ over.
 Both session and multi-session patient reports support user configuration before generation:
 - **Configuration options:** Encapsulated in `ReportConfig.kt::ReportConfig`:
   - `includeSampleImages: Boolean` (default `false`) — controls whether verified sample micrographs are appended to the document.
+  - `includeCitLogo: Boolean` (default `false`) adds the CIT University logo alongside AgarthaVision branding in the report letterhead. The option applies to the current report's preview and final PDF. A newly opened report starts with the option off.
   - `patientNameOption: PatientNameOption` (`ReportConfig.kt::PatientNameOption`, default `SHOW`) — determines whether the patient name is fully displayed (`SHOW`), masked with asterisks (`CENSOR`), or replaced with "Excluded" (`EXCLUDE`, `ReportOrganizationUtils.kt::formatPatientNameForReport`).
 - **Low field count warning:** Reliable direct fecal smear microscopy recommends at least 10 examined fields (`ReportSheetComponents.kt::RECOMMENDED_MIN_SAMPLES`). When 1 to 9 verified fields are included:
   - Configuration step displays an amber banner (`ReportSheetComponents.kt::SampleCountWarningBanner`).
@@ -92,6 +93,8 @@ Prior to writing a report row to the database or saving a final PDF file to devi
 
 Both single-session and multi-session patient PDFs share a redesigned clinical document design:
 - **Chrome & Header:** `PdfChrome.kt::PdfChrome` renders a branded clinical header including an organization label derived from the medtech's email domain (`ReportOrganizationUtils.kt::deriveOrganizationFromEmail`), document title, generation timestamp, and medtech credentials.
+- When `includeCitLogo` is enabled, `ReportPdfBuilder.kt::ReportPdfBuilder` and `PatientReportPdfBuilder.kt::PatientReportPdfBuilder` pass the option into their PDF headers. `PdfChrome.kt::drawLetterhead` draws the bundled `R.drawable.cit_logo` alongside the existing branding on the first summary page and each image-appendix page. The asset is available offline, and its proportions are preserved within the letterhead. The organization subtitle fits within the remaining header width.
+- The bundled seal comes from CIT University's official website. [Official logo asset](https://cit.edu/wp-content/uploads/2023/07/sealnew-copy-300x300.png), [official media record](https://cit.edu/wp-json/wp/v2/media/18).
 - **Microscopy Results Hero Card:** Rendered with deep maroon brand styling displaying identified species rows, Low Power Field density ranges (`min..max / LPF`), qualitative descriptors, and high-visibility parasite burden level pill badges (`ReportSpeciesRows.kt::buildReportSpeciesRows`, `PdfChrome.kt::PdfChrome`).
 - **Verification QR Code:** Rendered parallel to the medtech reviewer sign-off block on the summary page (`78 pt` / ~27.5 mm square). Encodes a compact verification URL (`ReportVerificationUrlBuilder.kt::ReportVerificationUrlBuilder`) carrying `?id=<reportId>` so attending clinicians can check the printed or shared PDF against the laboratory's stored record.
 - **Sample Image Appendix:** When `includeSampleImages = true`, verified field images are laid out in a balanced 2×2 grid per appendix page (`ReportOrganizationUtils.kt::buildAppendixSamples`), complete with field IDs, timestamps, and human-verified egg detections (`verdict != DetectionVerdict.FALSE_POSITIVE`, covering `CONFIRMED`, `WRONG_CLASS`, and `BOX_INCORRECT` with species resolved from `expertClass ?: classLabel` to match `DetectionDao.kt::getConfirmedEggCountsForSession`), powered by `AndroidReportPdfRenderer.kt::AndroidReportPdfRenderer` and `AndroidPatientReportPdfRenderer.kt::AndroidPatientReportPdfRenderer`.

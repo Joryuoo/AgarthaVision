@@ -19,6 +19,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -26,6 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], shadows = [ShadowPdfDocument::class])
@@ -38,6 +40,64 @@ class AndroidPatientReportPdfRendererTest {
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         renderer = AndroidPatientReportPdfRenderer(context)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `CIT logo option reaches summary and every patient appendix letterhead`() = runTest {
+        val document = createPatientDocument(
+            sessionRows = listOf(
+                PatientReportSessionRow(
+                    sessionId = "sess-001",
+                    sessionLabel = "SESSION 1",
+                    startedAt = Instant.parse("2026-11-01T08:00:00Z"),
+                    sampleCount = 5,
+                    eggsConfirmed = 0,
+                    positiveSpecies = emptyList(),
+                    lpfPerSpecies = emptyMap(),
+                ),
+            ),
+            appendixSamples = List(5) { index ->
+                ReportPdfSampleItem(
+                    sampleId = "sample-${index + 1}",
+                    sessionLabel = "SESSION 1",
+                    fieldIndex = index + 1,
+                    imagePath = null,
+                    eggCount = 0,
+                    findingsSummary = "No parasites observed",
+                )
+            },
+        )
+        val withoutLogoPages = mutableListOf<Bitmap>()
+        val withLogoPages = mutableListOf<Bitmap>()
+        try {
+            ShadowPdfDocument.onPageFinished = { withoutLogoPages.add(it) }
+            renderer.render(document)
+            ShadowPdfDocument.onPageFinished = { withLogoPages.add(it) }
+            renderer.render(document.copy(header = document.header.copy(includeCitLogo = true)))
+            ShadowPdfDocument.onPageFinished = null
+
+            assertEquals(3, withoutLogoPages.size)
+            assertEquals(3, withLogoPages.size)
+            val margin = PdfChrome.MARGIN.toInt()
+            val logoSize = PdfChrome.LOGO_SIZE.toInt()
+            val logoX = PdfChrome.PAGE_WIDTH - margin - logoSize
+            val outputDirectory = File("build/reports/cit-logo").apply { mkdirs() }
+            for (index in withLogoPages.indices) {
+                val withoutPixels = IntArray(logoSize * logoSize)
+                val withPixels = IntArray(logoSize * logoSize)
+                withoutLogoPages[index].getPixels(withoutPixels, 0, logoSize, logoX, margin, logoSize, logoSize)
+                withLogoPages[index].getPixels(withPixels, 0, logoSize, logoX, margin, logoSize, logoSize)
+                assertFalse("Page ${index + 1} includes the CIT logo", withoutPixels.contentEquals(withPixels))
+                FileOutputStream(File(outputDirectory, "patient-page-${index + 1}.png")).use { output ->
+                    assertTrue(withLogoPages[index].compress(Bitmap.CompressFormat.PNG, 100, output))
+                }
+            }
+        } finally {
+            ShadowPdfDocument.onPageFinished = null
+            withoutLogoPages.forEach(Bitmap::recycle)
+            withLogoPages.forEach(Bitmap::recycle)
+        }
     }
 
     @Test

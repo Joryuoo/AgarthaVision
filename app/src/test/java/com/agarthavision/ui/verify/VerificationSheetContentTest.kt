@@ -1,11 +1,15 @@
 package com.agarthavision.ui.verify
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsEnabled
@@ -14,11 +18,13 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,7 +34,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.agarthavision.domain.inference.ImageBox
 import com.agarthavision.domain.inference.Prediction
 import com.agarthavision.domain.model.EggSpecies
@@ -38,6 +50,9 @@ import com.agarthavision.domain.model.FrameSource
 import com.agarthavision.domain.usecase.verify.Finding
 import com.agarthavision.domain.usecase.verify.VerificationAnswers
 import com.agarthavision.ui.theme.AgarthaVisionTheme
+import com.agarthavision.ui.theme.DarkAgarthaColors
+import com.agarthavision.ui.theme.LightAgarthaColors
+import kotlin.math.pow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -241,6 +256,171 @@ class VerificationSheetContentTest {
     }
 
     @Test
+    fun `AC1 - unanswered status badge avoids primary red and meets WCAG AA contrast`() {
+        fun channelLum(v: Float): Double =
+            if (v <= 0.03928f) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+
+        fun relLum(c: Color): Double =
+            0.2126 * channelLum(c.red) + 0.7152 * channelLum(c.green) + 0.0722 * channelLum(c.blue)
+
+        fun contrastRatio(fg: Color, bg: Color, base: Color): Double {
+            val resolvedBg = bg.compositeOver(base)
+            val resolvedFg = fg.compositeOver(resolvedBg)
+            val l1 = relLum(resolvedFg)
+            val l2 = relLum(resolvedBg)
+            val hi = maxOf(l1, l2)
+            val lo = minOf(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+        }
+
+        assertNotEquals(LightAgarthaColors.accent, LightAgarthaColors.goldText)
+        assertNotEquals(LightAgarthaColors.danger, LightAgarthaColors.goldText)
+        assertNotEquals(DarkAgarthaColors.accent, DarkAgarthaColors.goldText)
+        assertNotEquals(DarkAgarthaColors.danger, DarkAgarthaColors.goldText)
+
+        val lightContrast = contrastRatio(
+            LightAgarthaColors.goldText,
+            LightAgarthaColors.goldTint,
+            LightAgarthaColors.surface,
+        )
+        val darkContrast = contrastRatio(
+            DarkAgarthaColors.goldText,
+            DarkAgarthaColors.goldTint,
+            DarkAgarthaColors.surface,
+        )
+        assertTrue("Light contrast $lightContrast must be >= 4.5", lightContrast >= 4.5)
+        assertTrue("Dark contrast $darkContrast must be >= 4.5", darkContrast >= 4.5)
+    }
+
+    @Test
+    fun `AC2 - status badge tells medtech what to do and distinguishes answered states`() {
+        val current = mutableStateOf(state())
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = current.value, actions = actionsFor(Recorder()))
+            }
+        }
+
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Needs your answer")
+
+        current.value = state(
+            answers = listOf(
+                answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = true, species = EggSpecies.ASCARIS),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Answered")
+
+        current.value = state(answers = listOf(answered(isEgg = false)))
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Answered · Not an egg")
+    }
+
+    @Test
+    fun `AC2 - badge keeps asking for an answer until the confirmed detection is complete`() {
+        val current = mutableStateOf(
+            // "Different species": an egg in the right box, the suggestion rejected, no species yet.
+            state(answers = listOf(answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = false))),
+        )
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = current.value, actions = actionsFor(Recorder()))
+            }
+        }
+
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE)
+            .assertIsDisplayed()
+            .assertTextContains("Needs your answer")
+
+        // Other species chosen but not yet named.
+        current.value = state(
+            answers = listOf(
+                answered(isEgg = true, isBoxCorrect = true, speciesConfirmed = false, species = EggSpecies.OTHER),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE).assertTextContains("Needs your answer")
+
+        current.value = state(
+            answers = listOf(
+                answered(
+                    isEgg = true,
+                    isBoxCorrect = true,
+                    speciesConfirmed = false,
+                    species = EggSpecies.OTHER,
+                    otherSpeciesText = "Taenia",
+                ),
+            ),
+        )
+        composeRule.waitForIdle()
+        sheetNode(VerifyTestTags.DETECTION_STATUS_BADGE).assertTextContains("Answered")
+    }
+
+    @Test
+    fun `AC3 - unanswered detection reads as a question with matching answer options`() {
+        setContent(state())
+
+        composeRule.onNodeWithText("Is this detection correct?").performScrollTo().assertIsDisplayed()
+        sheetNode(VerifyTestTags.CONFIRM_DETECTION).assertTextContains("Confirm detection")
+        sheetNode(VerifyTestTags.CHANGE_SPECIES).assertTextContains("Different species")
+        sheetNode(VerifyTestTags.REJECT_DETECTION).assertTextContains("Not an egg")
+    }
+
+    @Test
+    fun `AC3 - unrecognized model class asks generic egg question without different species`() {
+        val unknownFrame = frame().copy(
+            predictions = listOf(Prediction("UnknownParasite", 0.7f, 100f, 100f, 50f, 50f)),
+        )
+        setContent(state(frame = unknownFrame))
+
+        composeRule.onNodeWithText("Is there a parasitic egg in this box?").performScrollTo().assertIsDisplayed()
+        sheetNode(VerifyTestTags.CONFIRM_DETECTION).assertIsDisplayed()
+        sheetNode(VerifyTestTags.REJECT_DETECTION).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.CHANGE_SPECIES).assertDoesNotExist()
+        composeRule.onNodeWithText("AI suggestion:").assertDoesNotExist()
+    }
+
+    @Test
+    fun `AC4 - Different species is an answer button with touch target at least as large as others`() {
+        val r = setContent(state())
+
+        val confirmBounds = sheetNode(VerifyTestTags.CONFIRM_DETECTION).assertIsDisplayed().getBoundsInRoot()
+        val changeNode = sheetNode(VerifyTestTags.CHANGE_SPECIES).assertIsDisplayed()
+        val changeBounds = changeNode.getBoundsInRoot()
+        val rejectBounds = sheetNode(VerifyTestTags.REJECT_DETECTION).assertIsDisplayed().getBoundsInRoot()
+
+        assertTrue("Change species height ${changeBounds.height} must be >= 48.dp", changeBounds.height >= 48.dp)
+        assertEquals(confirmBounds.width, changeBounds.width)
+        assertTrue(changeBounds.height >= confirmBounds.height)
+        assertTrue(changeBounds.height >= rejectBounds.height)
+
+        changeNode.performClick()
+        assertEquals(listOf(0), r.confirmedDetections)
+        assertEquals(listOf(false), r.speciesConfirmed)
+    }
+
+    @Test
+    fun `AC5 - species suggestion appears once on the detection card without Model subtitle`() {
+        val hookwormFrame = frame().copy(
+            predictions = listOf(Prediction("Hookworm", 0.9f, 100f, 100f, 50f, 50f)),
+        )
+        setContent(state(frame = hookwormFrame))
+
+        composeRule.onNodeWithText("AI suggestion:").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Model: Hookworm").assertDoesNotExist()
+        composeRule.onAllNodes(
+            hasText("Hookworm").and(hasAnyAncestor(hasTestTag(VerifyTestTags.CURRENT_DETECTION_CARD))),
+        ).assertCountEquals(1)
+    }
+
+    /** AC7: Confirming a correct detection is 1-tap; tapping outside buttons does nothing. */
+    @Test
     fun `tapping 1-tap confirm button reports confirmation`() {
         val r = setContent(state())
 
@@ -264,9 +444,13 @@ class VerificationSheetContentTest {
     fun `tapping unanswered detection card outside buttons does not confirm`() {
         val r = setContent(state())
 
-        question(VerifyTestTags.QUESTION_Q1).performClick()
+        question(VerifyTestTags.QUESTION_Q1).performTouchInput {
+            click(Offset(centerX, 8f))
+        }
+        composeRule.onNodeWithText("Is this detection correct?").performClick()
 
         assertTrue(r.confirmedDetections.isEmpty())
+        assertTrue(r.rejectedDetections.isEmpty())
         assertTrue(r.q1.isEmpty())
     }
 
@@ -709,7 +893,7 @@ class VerificationSheetContentTest {
     }
 
     /**
-     * A single-box frame keeps the cycle controls and dims both ends.
+     * AC6: A single-box frame keeps the cycle controls and clearly dims both ends.
      *
      * They used to be hidden below two boxes. Present-and-dead is the same rule the sample
      * cycle above already follows, and one rule for both is what keeps the row from moving
@@ -876,36 +1060,190 @@ class VerificationSheetContentTest {
     }
 
     @Test
-    fun `the frame preview remains pinned at the top when scrolling down to remarks`() {
+    fun `the frame preview is full width at top, shrinks while scrolled to remarks, and restores at top`() {
         val r = setContent(state(frameIndexInQueue = 2, queueSize = 3))
         val initialFrameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
-        val initialNextBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).getBoundsInRoot()
-        val initialQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getBoundsInRoot()
+        val initialCanvasBounds = composeRule
+            .onNodeWithTag(VerifyTestTags.FRAME_CANVAS, useUnmergedTree = true)
+            .getBoundsInRoot()
+        val initialQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getUnclippedBoundsInRoot()
 
+        // AC1: Full width at scroll top (w411dp minus 16dp horizontal padding on each side = 379dp)
+        assertEquals(379f, initialFrameBounds.width.value, 2f)
+        assertEquals(379f, initialFrameBounds.height.value, 2f)
+        assertEquals(initialFrameBounds, initialCanvasBounds)
+
+        // Scroll down to remarks
         sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
 
         val scrolledFrameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
-        val scrolledNextBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).getBoundsInRoot()
-        val scrolledQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getBoundsInRoot()
+        val scrolledCanvasBounds = composeRule
+            .onNodeWithTag(VerifyTestTags.FRAME_CANVAS, useUnmergedTree = true)
+            .getBoundsInRoot()
+        val scrolledQ1Bounds = composeRule.onNodeWithTag(VerifyTestTags.QUESTION_Q1).getUnclippedBoundsInRoot()
 
-        assertEquals(initialFrameBounds, scrolledFrameBounds)
-        assertEquals(initialNextBounds, scrolledNextBounds)
+        // AC2: Pinned at top, shrunk to compact size, still clearly visible, boxes aligned
+        assertEquals(initialFrameBounds.top.value, scrolledFrameBounds.top.value, 1f)
+        assertTrue(
+            "Preview must shrink while scrolled down (${scrolledFrameBounds.height} < ${initialFrameBounds.height})",
+            scrolledFrameBounds.height < initialFrameBounds.height,
+        )
+        assertEquals(COLLAPSED_PREVIEW_MAX_HEIGHT.value, scrolledFrameBounds.height.value, 2f)
+        assertEquals(scrolledFrameBounds, scrolledCanvasBounds)
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREV).assertIsDisplayed()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).assertIsDisplayed()
 
-        // Content in the scroll column moved upward
+        // Anti-tautology: content in the scroll column actually moved upward
         assertNotEquals(initialQ1Bounds, scrolledQ1Bounds)
         assertTrue(
             "Q1 must move up when scrolling down to remarks",
             scrolledQ1Bounds.top < initialQ1Bounds.top,
         )
 
-        // Reachable without scrolling back to the top
+        // AC5: Reachable without scrolling back to the top
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREV).performClick()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).performClick()
         assertEquals(1, r.framePrev)
         assertEquals(1, r.frameNext)
+
+        // AC3: Scrolling back to top restores full size
+        sheetNode(VerifyTestTags.MODEL_OUTPUT_PANEL).assertIsDisplayed()
+        val restoredFrameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialFrameBounds.width.value, restoredFrameBounds.width.value, 2f)
+        assertEquals(initialFrameBounds.height.value, restoredFrameBounds.height.value, 2f)
+    }
+
+    @Test
+    fun `short upward drag shrinks preview via nested scroll without scrolling findings and snaps back on release`() {
+        setContent(state(frameIndexInQueue = 1, queueSize = 2))
+        val initialFrame = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        val initialPanel = composeRule.onNodeWithTag(VerifyTestTags.MODEL_OUTPUT_PANEL).getBoundsInRoot()
+        val initialGap = initialPanel.top - initialFrame.bottom
+
+        // Pause autoAdvance while pointer is down so getBoundsInRoot does not wait on an active drag.
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onRoot().performTouchInput {
+                down(Offset(centerX, height * 0.80f))
+                moveBy(Offset(0f, -120f))
+            }
+            composeRule.mainClock.advanceTimeBy(100L)
+
+            val midFrame = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+            val midPanel = composeRule.onNodeWithTag(VerifyTestTags.MODEL_OUTPUT_PANEL).getBoundsInRoot()
+            val midGap = midPanel.top - midFrame.bottom
+
+            assertTrue(
+                "Preview must shrink during a short upward drag (${midFrame.height} < ${initialFrame.height})",
+                midFrame.height < initialFrame.height,
+            )
+            assertEquals(
+                "Findings column must stay at scroll top while nestedScroll consumes the drag",
+                initialGap.value,
+                midGap.value,
+                2f,
+            )
+
+            // Releasing a partial drag at scroll top smoothly restores full size (AC1)
+            composeRule.onRoot().performTouchInput { up() }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+
+        val restoredFrame = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialFrame.height.value, restoredFrame.height.value, 2f)
+    }
+
+    @Test
+    fun `swiping up on findings shrinks preview via nested scroll and swiping down restores full size`() {
+        setContent(state(frameIndexInQueue = 1, queueSize = 2))
+        val initialBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(379f, initialBounds.width.value, 2f)
+
+        // Touch swipe up inside the findings viewport exercises Modifier.nestedScroll
+        composeRule.onRoot().performTouchInput {
+            swipeUp(startY = height * 0.80f, endY = height * 0.35f)
+        }
+        val collapsedBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertTrue(
+            "Upward touch swipe must shrink preview (${collapsedBounds.height} < ${initialBounds.height})",
+            collapsedBounds.height < initialBounds.height,
+        )
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
+
+        // Touch swipe down inside the findings viewport restores full size via onPostScroll
+        composeRule.onRoot().performTouchInput {
+            swipeDown(startY = height * 0.45f, endY = height * 0.90f)
+        }
+        val restoredBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialBounds.height.value, restoredBounds.height.value, 2f)
+    }
+
+    @Test
+    fun `cycling to next sample resets scroll and restores full-size preview`() {
+        val sample1 = frame()
+        val sample2 = frame().copy(sampleId = "sample-2")
+        val uiState = mutableStateOf(state(frame = sample1, frameIndexInQueue = 1, queueSize = 2))
+        val recorder = Recorder()
+
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(state = uiState.value, actions = actionsFor(recorder))
+            }
+        }
+
+        val initialBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+        val scrolledBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertTrue(scrolledBounds.height < initialBounds.height)
+
+        // Navigate to next sample
+        uiState.value = state(frame = sample2, frameIndexInQueue = 2, queueSize = 2)
+        val nextSampleBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(initialBounds.width.value, nextSampleBounds.width.value, 2f)
+        assertEquals(initialBounds.height.value, nextSampleBounds.height.value, 2f)
+    }
+
+    @Test
+    fun `short findings column stays stable with remarks visible when detection is rejected`() {
+        setContent(state(answers = listOf(answered(isEgg = false))))
+        val initialBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+
+        sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+        val scrolledBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+
+        assertTrue(scrolledBounds.height < initialBounds.height)
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+    }
+
+    @Test
+    fun `compact keyboard-open viewport keeps preview, navigation, and remarks field visible after scroll`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                // Simulated Redmi Note 11 viewport height with software keyboard open
+                Box(modifier = Modifier.size(width = 360.dp, height = 460.dp)) {
+                    VerificationSheetContent(
+                        state = state(frameIndexInQueue = 1, queueSize = 2),
+                        actions = actionsFor(recorder),
+                        isEditing = true,
+                    )
+                }
+            }
+        }
+
+        val frameBounds = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertTrue(
+            "Preview must cap height when keyboard shrinks viewport (${frameBounds.height})",
+            frameBounds.height <= 140.dp,
+        )
+        sheetNode(VerifyTestTags.NOTE_FIELD).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREV).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_NEXT).assertIsDisplayed()
+        composeRule.onNodeWithTag(VerifyTestTags.SHEET_PRIMARY_ACTION).assertIsDisplayed()
     }
 
     @Test
@@ -1235,19 +1573,24 @@ class VerificationSheetContentTest {
     }
 
     @Test
-    fun `saving a box returns to the top, where the frame and its new box are`() {
+    fun `saving a box keeps the frame pinned at the top without losing scroll position`() {
         val r = setDrawableContent(state(answers = misplacedBox))
         val frameAtTop = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
 
         sheetNode(VerifyTestTags.NOTE_FIELD)
-        sheetNode(VerifyTestTags.REDRAW_BOX).performClick()
+        val redraw = sheetNode(VerifyTestTags.REDRAW_BOX)
+        val frameBeforeDraw = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        redraw.performClick()
         composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).performTouchInput {
             swipe(start = Offset(width * 0.3f, height * 0.3f), end = Offset(width * 0.6f, height * 0.6f))
         }
         composeRule.onNodeWithTag(VerifyTestTags.DRAW_ACCEPT).assertIsEnabled().performClick()
 
         assertEquals(1, r.drawnBoxes.size)
-        assertEquals(frameAtTop, composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot())
+        val frameAfterSave = composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).getBoundsInRoot()
+        assertEquals(frameAtTop.top, frameAfterSave.top)
+        assertEquals(frameBeforeDraw, frameAfterSave)
+        composeRule.onNodeWithTag(VerifyTestTags.FRAME_PREVIEW).assertIsDisplayed()
     }
 
     // Leaving a sample with unsubmitted edits
@@ -1285,6 +1628,82 @@ class VerificationSheetContentTest {
         setContent(state())
 
         composeRule.onNodeWithTag(VerifyTestTags.LEAVE_DIALOG_CONFIRM).assertDoesNotExist()
+    }
+
+    @Test
+    fun `top-bar back button in edit mode routes through onCancel without a local dialog`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state(),
+                    actions = actionsFor(recorder),
+                    isEditing = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(1, recorder.cancels)
+        composeRule.onNodeWithTag(VerifyTestTags.LEAVE_DIALOG_CONFIRM).assertDoesNotExist()
+        composeRule.onNodeWithTag(VerifyTestTags.DISCARD_DIALOG_CONFIRM).assertDoesNotExist()
+        composeRule.onNodeWithText("Discard changes?").assertDoesNotExist()
+        composeRule.onNodeWithText("Discard edits?").assertDoesNotExist()
+    }
+
+    @Test
+    fun `leave dialog shows Keep editing and Discard in initial verification mode`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state().copy(pendingLeave = LeaveIntent.EXIT),
+                    actions = actionsFor(recorder),
+                    isEditing = false,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discard changes?").assertIsDisplayed()
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_DISMISS)
+            .assertIsDisplayed()
+            .assertTextContains("Keep editing")
+            .performClick()
+        assertEquals(1, recorder.dismissedLeaves)
+
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_CONFIRM)
+            .assertIsDisplayed()
+            .assertTextContains("Discard")
+            .performClick()
+        assertEquals(1, recorder.confirmedLeaves)
+    }
+
+    @Test
+    fun `leave dialog shows Keep editing and Discard edits in edit mode`() {
+        val recorder = Recorder()
+        composeRule.setContent {
+            AgarthaVisionTheme {
+                VerificationSheetContent(
+                    state = state().copy(pendingLeave = LeaveIntent.EXIT),
+                    actions = actionsFor(recorder),
+                    isEditing = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Discard edits?").assertIsDisplayed()
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_DISMISS)
+            .assertIsDisplayed()
+            .assertTextContains("Keep editing")
+            .performClick()
+        assertEquals(1, recorder.dismissedLeaves)
+
+        dialogNode(VerifyTestTags.LEAVE_DIALOG_CONFIRM)
+            .assertIsDisplayed()
+            .assertTextContains("Discard edits")
+            .performClick()
+        assertEquals(1, recorder.confirmedLeaves)
     }
 
     // While a save is in flight

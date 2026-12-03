@@ -35,8 +35,8 @@ android {
         applicationId = "com.agarthavision"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0-mvp"
+        versionCode = 4
+        versionName = "0.1.3-mvp"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

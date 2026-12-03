@@ -45,6 +45,7 @@ data class PatientReportPdfHeader(
     val includeSampleImages: Boolean = false,
     val totalPages: Int = 1,
     val verificationUrl: String? = null,
+    val includeCitLogo: Boolean = false,
 )
 
 /** One row of the per-session breakdown table. */

@@ -51,4 +51,23 @@ class ColleagueRowDecodingTest {
         )
         assertEquals(LocalIdentity.PENDING_PROFILE_PLACEHOLDER, entity.fullName)
     }
+
+    @Test
+    fun `normalizeOwnProfileName returns trimmed real name and rejects placeholder or blank`() {
+        assertEquals(
+            "Maria Santos",
+            normalizeOwnProfileName(ProfileRemoteDataSource.ColleagueRow("u1", "  Maria Santos  ")),
+        )
+        assertNull(
+            normalizeOwnProfileName(
+                ProfileRemoteDataSource.ColleagueRow("u1", LocalIdentity.PENDING_PROFILE_PLACEHOLDER),
+            ),
+        )
+        assertNull(
+            normalizeOwnProfileName(ProfileRemoteDataSource.ColleagueRow("u1", " pending profile setup ")),
+        )
+        assertNull(normalizeOwnProfileName(ProfileRemoteDataSource.ColleagueRow("u1", "   ")))
+        assertNull(normalizeOwnProfileName(ProfileRemoteDataSource.ColleagueRow("u1", null)))
+        assertNull(normalizeOwnProfileName(null))
+    }
 }

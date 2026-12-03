@@ -16,6 +16,7 @@ internal class FakeInferenceQueueRepository : InferenceQueueRepository {
         val capturedAt: Long,
         val jpeg: ByteArray?,
         val state: InferenceState = InferenceState.QUEUED,
+        val sessionId: String = "session-1",
         val attempts: Int = 0,
         val result: InferenceResult? = null,
     )
@@ -25,8 +26,14 @@ internal class FakeInferenceQueueRepository : InferenceQueueRepository {
     /** How many times each sample was written as complete. More than one would be a bug. */
     val completions = mutableMapOf<String, Int>()
 
-    fun add(sampleId: String, capturedAt: Long, jpeg: ByteArray? = sampleId.toByteArray()) {
-        rows[sampleId] = Row(sampleId, capturedAt, jpeg)
+    fun add(
+        sampleId: String,
+        capturedAt: Long,
+        jpeg: ByteArray? = sampleId.toByteArray(),
+        state: InferenceState = InferenceState.QUEUED,
+        sessionId: String = "session-1",
+    ) {
+        rows[sampleId] = Row(sampleId, capturedAt, jpeg, state = state, sessionId = sessionId)
     }
 
     fun delete(sampleId: String) {
@@ -39,6 +46,22 @@ internal class FakeInferenceQueueRepository : InferenceQueueRepository {
         rows.replaceAll { _, row ->
             if (row.state == InferenceState.IN_INFERENCE) row.copy(state = InferenceState.QUEUED) else row
         }
+    }
+
+    override suspend fun keep(sampleId: String): Boolean =
+        transition(sampleId, InferenceState.AWAITING_REVIEW) { it.copy(state = InferenceState.QUEUED) }
+
+    override suspend fun releaseAwaitingReview(sessionId: String, userId: String?): Int {
+        var released = 0
+        rows.replaceAll { _, row ->
+            if (row.state == InferenceState.AWAITING_REVIEW && row.sessionId != sessionId) {
+                released++
+                row.copy(state = InferenceState.QUEUED)
+            } else {
+                row
+            }
+        }
+        return released
     }
 
     override suspend fun queuedSampleIds(): List<String> = rows.values

@@ -1,8 +1,8 @@
 ---
 type: object
 status: verified
-verified: 2026-11-22
-commit: 4f6d0bbc
+verified: 2026-12-03
+commit: 8c55fbda
 entity: app/src/main/java/com/agarthavision/data/local/entity/SampleEntity.kt
 ---
 
@@ -60,7 +60,7 @@ property of `SampleEntity`:
 | `predictions_json` | Room-only form of the model's output — the local store of [`Prediction`](Prediction.md). Kept through verification; pushed as `predictions` rows and restored from them on pull. A pull never overwrites it with null (`SampleDao::updatePredictionsJson`) |
 | `image_width` / `image_height` | Room-only, from the inference response |
 | `is_edited` | Room-only. Set when findings change after verification; drives the "edited" mark on Session Detail and Sample Detail |
-| `inference_state` | Room-only. `queued` / `in_inference` / `ready` / `manual`. **Read it through `SampleMapper.kt::effectiveInferenceState`**, never raw: `is_manual` wins, because rows from before v23 and rows pulled from Supabase carry the `ready` default. See [`infer`](../processes/infer.md) |
+| `inference_state` | Room-only. `awaiting_review` / `queued` / `in_inference` / `ready` / `manual`. A new capture is `awaiting_review` until the medtech keeps it (14zcqnu1eg2); plain text, so the value needed no migration. **Read it through `SampleMapper.kt::effectiveInferenceState`**, never raw: `is_manual` wins, because rows from before v23 and rows pulled from Supabase carry the `ready` default. See [`infer`](../processes/infer.md) |
 | `inference_attempts` | Room-only. Failed passes of both engines; at the queue's limit the frame becomes manual. On the row so a crash loop cannot reset it |
 | `deleted_at` | Epoch millis. Null means live. Pushed and pulled during sync |
 

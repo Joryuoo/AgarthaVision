@@ -1,8 +1,8 @@
 ---
 type: object
 status: verified
-verified: 2026-11-22
-commit: 4f6d0bbc
+verified: 2026-12-03
+commit: 8c55fbda
 entity: app/src/main/java/com/agarthavision/data/local/entity/ReportEntity.kt
 ---
 
@@ -121,8 +121,9 @@ PK column is `report_id`. Differences:
 ## If you change this
 
 **Hits**
-- `GenerateSessionReportUseCase` — it computes every aggregate, resolves the patient header,
-  and writes the PDF before the row (`domain/usecase/records/GenerateSessionReportUseCase.kt`).
+- `GenerateSessionReportUseCase` — it computes every aggregate, resolves the patient header
+  and reviewer identity (`ReportOrganizationUtils.kt::resolveGeneratedByName`), and writes the PDF
+  before the row (`domain/usecase/records/GenerateSessionReportUseCase.kt`).
 - `ReportInsertRow`, or your column never reaches Postgres
   (`data/supabase/ReportRemoteDataSource.kt`).
 - The two Gson serialisation points, if you touch either collection column.

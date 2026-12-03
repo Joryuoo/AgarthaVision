@@ -1,8 +1,8 @@
 ---
 type: process
 status: verified
-verified: 2026-11-05
-commit: 2cc16989
+verified: 2026-12-03
+commit: 8ba272d4
 ---
 
 # sync
@@ -111,7 +111,10 @@ findings) → reports, then the frames.
      that failed still leaves the next one a scope;
    - a row that arrives in both halves is handled once;
    - colleagues' names by id, for the authors on those patients only
-     (`ColleagueDao::getColleagueIdsOnLinkedPatients`).
+     (`ColleagueDao::getColleagueIdsOnLinkedPatients`);
+   - the signed-in medtech's own `profiles.full_name` and laboratory branding via
+     `AuthRepository.kt::refreshProfileAndBranding` (`FetchRemoteDataUseCase.kt::invoke`),
+     so both manual "Sync now" and background `SyncWorker.kt::doWork` passes stay current.
 
    A colleague's row lands `synced` and is never edited here, so the E4 guard lets every later
    pull refresh it.

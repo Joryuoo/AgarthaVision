@@ -75,6 +75,55 @@ class PreviewSessionReportUseCaseTest {
     }
 
     @Test
+    fun `reviewer name falls back to email or userId and never Pending Profile Setup`() = runTest {
+        val renderer = PsFakeReportPdfRenderer()
+
+        val defaultIdentityUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(userId = "user-1", email = "medtech@example.com"),
+        )
+        defaultIdentityUseCase("session-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedByName)
+
+        val placeholderUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(
+                userId = "user-1",
+                email = "medtech@example.com",
+                displayName = LocalIdentity.PENDING_PROFILE_PLACEHOLDER,
+            ),
+        )
+        placeholderUseCase("session-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedByName)
+
+        val blankNameUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(userId = "user-1", email = "medtech@example.com", displayName = " "),
+        )
+        blankNameUseCase("session-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedByName)
+
+        val noIdentityUseCase = standardUseCase(renderer = renderer, identity = null)
+        noIdentityUseCase("session-1")
+        assertEquals("user-1", renderer.lastDocument!!.header.generatedByName)
+    }
+
+    @Test
+    fun `CIT logo defaults off and follows each session preview configuration`() = runTest {
+        val renderer = PsFakeReportPdfRenderer()
+        val useCase = standardUseCase(renderer = renderer)
+
+        useCase("session-1").getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = true)).getOrThrow()
+        assertEquals(true, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = false)).getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+    }
+
+    @Test
     fun `formats patient name per patientNameOption CENSOR and EXCLUDE`() = runTest {
         val renderer = PsFakeReportPdfRenderer()
         val patient = psPatient(lastname = "Cruz", firstname = "Gerald")

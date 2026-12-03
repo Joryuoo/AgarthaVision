@@ -3,9 +3,11 @@ package com.agarthavision.domain.inference
 /**
  * Where a captured frame is in getting its model output.
  *
- * Capture no longer waits on a model: it saves the sample as [QUEUED] and the background
- * inference queue moves it on from there. A frame goes [QUEUED] → [IN_INFERENCE] → [READY], or
- * ends at [MANUAL] when there will never be a model output for it.
+ * Capture no longer waits on a model, and no longer sends every tap to one either: it saves the
+ * sample as [AWAITING_REVIEW] and the medtech keeps or retakes it on the capture screen
+ * (14zcqnu1eg2). Keeping it moves it to [QUEUED], and the background inference queue moves it on
+ * from there. A frame goes [AWAITING_REVIEW] → [QUEUED] → [IN_INFERENCE] → [READY], or ends at
+ * [MANUAL] when there will never be a model output for it. A retaken frame is deleted outright.
  *
  * **Only [READY] carries a model's answer.** A pending frame also has zero predictions, and zero
  * predictions on a [READY] frame is a real clean field. Anything that reads "no boxes" as "no
@@ -15,7 +17,13 @@ package com.agarthavision.domain.inference
  * pending sample is never verified and so never synced.
  */
 enum class InferenceState(val value: String) {
-    /** Waiting its turn. Nothing has been asked of any model yet. */
+    /**
+     * Just captured, waiting for the medtech to keep or retake it. The inference queue skips it:
+     * no model, cloud or on-device, sees a frame the medtech has not kept.
+     */
+    AWAITING_REVIEW("awaiting_review"),
+
+    /** Kept and waiting its turn. Nothing has been asked of any model yet. */
     QUEUED("queued"),
 
     /** The one frame the queue is running right now, on the cloud or on this phone. */
@@ -34,7 +42,7 @@ enum class InferenceState(val value: String) {
 
     /** True while a model output may still arrive: the frame must not be read or verified yet. */
     val isPending: Boolean
-        get() = this == QUEUED || this == IN_INFERENCE
+        get() = this == AWAITING_REVIEW || this == QUEUED || this == IN_INFERENCE
 
     companion object {
         fun fromValue(value: String?): InferenceState? = entries.firstOrNull { it.value == value }
