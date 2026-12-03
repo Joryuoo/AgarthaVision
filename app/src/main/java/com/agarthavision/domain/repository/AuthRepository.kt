@@ -75,4 +75,10 @@ interface AuthRepository {
      * changes.
      */
     suspend fun signOut()
+
+    /**
+     * Refreshes the signed-in medtech's cached profile name and laboratory branding from the
+     * remote backend. Best-effort: failures are logged and never abort the caller.
+     */
+    suspend fun refreshProfileAndBranding() = Unit
 }

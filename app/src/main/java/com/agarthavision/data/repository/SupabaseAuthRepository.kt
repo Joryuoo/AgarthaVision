@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import javax.inject.Inject
@@ -70,7 +70,7 @@ class SupabaseAuthRepository @Inject constructor(
         }
         val user = supabase.auth.currentUserOrNull() ?: return
         val displayName = LocalIdentity.normalizeDisplayName(
-            user.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull,
+            (user.userMetadata?.get("full_name") as? JsonPrimitive)?.contentOrNull,
         )
         identityCache.saveIdentity(user.id, email, displayName)
         // Give the medtech a chance to leave the clinic with their real profile name and
@@ -130,7 +130,7 @@ class SupabaseAuthRepository @Inject constructor(
     }
 
     /** Updates the offline profile name and laboratory branding after sign-in and during online sync. */
-    internal suspend fun refreshProfileAndBranding() {
+    override suspend fun refreshProfileAndBranding() {
         refreshSnapshot("Profile and branding") {
             sessionLock.withLock {
                 supabase.auth.awaitInitialization()
@@ -138,7 +138,8 @@ class SupabaseAuthRepository @Inject constructor(
                 val userId = session.user?.id ?: return@withLock
                 if (identityCache.currentUserId() != userId) return@withLock
 
-                val metadataName = session.user?.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull
+                val metadataName =
+                    (session.user?.userMetadata?.get("full_name") as? JsonPrimitive)?.contentOrNull
                 val stillSameSession = { supabase.auth.currentSessionOrNull()?.accessToken == session.accessToken }
                 coroutineScope {
                     launch {

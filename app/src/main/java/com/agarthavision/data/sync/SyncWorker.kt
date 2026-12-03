@@ -57,7 +57,9 @@ class SyncWorker @AssistedInject constructor(
         // simply signed out, which would then delay the pass that matters after login.
         if (push.getOrNull() is SyncSummary.Skipped) return Result.success()
 
-        authRepository.refreshProfileAndBranding()
+        if (fetch.getOrNull() !is FetchSummary.Ran) {
+            authRepository.refreshProfileAndBranding()
+        }
 
         // A pull that lost some entity types reports Result.success, because each type is
         // caught individually so one bad type cannot abort the rest. That tolerance is right,
