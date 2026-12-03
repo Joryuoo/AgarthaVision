@@ -2,7 +2,7 @@
 type: process
 status: verified
 verified: 2026-12-03
-commit: 8c55fbda
+commit: 8ba272d4
 ---
 
 # sign-in
@@ -63,7 +63,8 @@ the same identity signing in with a new password.
    `get_my_laboratory_branding` (admin migration 0024, stored via
    `LocalIdentityCache.kt::saveLaboratory`). Consumers read `displayName` and `laboratory`
    offline from `LocalIdentity`. The sign-in refresh has a short timeout;
-   `SyncWorker.kt::doWork` retries both during online sync. A failed fetch keeps the same
+   `FetchRemoteDataUseCase.kt::invoke` (manual "Sync now" and background pulls) and
+   `SyncWorker.kt::doWork` retry both during online sync. A failed fetch keeps the same
    account's last successful result. A successful response with no active laboratory clears it,
    and a laboratory without a logo keeps just its name.
 4. **Await the patient list only, then leave the screen.** `LoginViewModel` calls

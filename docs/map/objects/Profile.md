@@ -2,7 +2,7 @@
 type: object
 status: verified
 verified: 2026-12-03
-commit: 8c55fbda
+commit: 8ba272d4
 entity: supabase/migrations/0001_init.sql
 ---
 
@@ -174,9 +174,10 @@ can be audited in Supabase via `WHERE full_name = 'Pending Profile Setup'`.
 
 Written by the Postgres trigger only. Read by RLS policies, by sign-in and online sync for the
 signed-in medtech's own `full_name` (`SupabaseAuthRepository.kt::signIn`,
-`SupabaseAuthRepository.kt::refreshProfileAndBranding`, `SyncWorker.kt::doWork`,
-`ProfileRemoteDataSource.kt::fetchOwnFullName` → `LocalIdentityCache.kt::saveDisplayName`,
-ignoring blank and `'Pending Profile Setup'` placeholders), and by the pull for colleagues' names,
+`SupabaseAuthRepository.kt::refreshProfileAndBranding`, `FetchRemoteDataUseCase.kt::invoke`,
+`SyncWorker.kt::doWork`, `ProfileRemoteDataSource.kt::fetchOwnFullName` →
+`LocalIdentityCache.kt::saveDisplayName`, ignoring blank and `'Pending Profile Setup'`
+placeholders), and by the pull for colleagues' names,
 which a colleague's read-only record shows as its author. Reports carry the cached real
 `LocalIdentity.displayName` via `ReportOrganizationUtils.kt::resolveGeneratedByName`, falling back
 to email or user id when unknown and never using `'Pending Profile Setup'`. **No sync writes
