@@ -501,6 +501,47 @@ class GeneratePatientReportUseCaseTest {
         assertEquals(report.id, reportRepository.lastInserted?.id)
     }
 
+    @Test
+    fun `reviewer name uses real displayName and never Pending Profile Setup`() = runTest {
+        val renderer = PrFakePdfRenderer()
+
+        val realNameUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(userId = "user-1", email = "medtech@example.com", displayName = "Dr. Reyes"),
+        )
+        realNameUseCase("patient-1")
+        assertEquals("Dr. Reyes", renderer.lastDocument!!.header.generatedBy)
+
+        val defaultIdentityUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(userId = "user-1", email = "medtech@example.com"),
+        )
+        defaultIdentityUseCase("patient-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedBy)
+
+        val placeholderUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(
+                userId = "user-1",
+                email = "medtech@example.com",
+                displayName = LocalIdentity.PENDING_PROFILE_PLACEHOLDER,
+            ),
+        )
+        placeholderUseCase("patient-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedBy)
+
+        val blankNameUseCase = standardUseCase(
+            renderer = renderer,
+            identity = LocalIdentity(userId = "user-1", email = "medtech@example.com", displayName = " "),
+        )
+        blankNameUseCase("patient-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedBy)
+
+        val noIdentityUseCase = standardUseCase(renderer = renderer, identity = null)
+        noIdentityUseCase("patient-1")
+        assertEquals("user-1", renderer.lastDocument!!.header.generatedBy)
+    }
+
     @Suppress("LongParameterList")
     private fun standardUseCase(
         reportRepository: PrFakeReportRepository = PrFakeReportRepository(),
@@ -509,6 +550,9 @@ class GeneratePatientReportUseCaseTest {
         patient: Patient? = prPatient(),
         barangay: PsgcBarangay? = prBarangay(),
         userId: String? = "user-1",
+        identity: LocalIdentity? = userId?.let {
+            LocalIdentity(userId = it, email = "medtech@example.com", displayName = "Dr. Reyes")
+        },
         samples: List<Sample>? = null,
         flagged: List<Sample> = emptyList(),
     ): GeneratePatientReportUseCase {
@@ -525,7 +569,7 @@ class GeneratePatientReportUseCaseTest {
             "session-2" to listOf(SampleSpeciesFindingEntity("f2", "sample-2", "Ascaris lumbricoides", null, 1)),
         )
         return GeneratePatientReportUseCase(
-            authRepository = PrFakeAuthRepository(userId),
+            authRepository = PrFakeAuthRepository(userId, identity),
             patientRepository = PrFakePatientRepository(patient),
             psgcRepository = PrFakePsgcRepository(barangay),
             sessionRepository = PrFakeSessionRepository(sessions),
@@ -610,9 +654,13 @@ private fun prNoOpSyncReportUseCase(): SyncReportUseCase =
         reportFileStore = PrFakeReportFileStore(),
     )
 
-private class PrFakeAuthRepository(private val userId: String?) : AuthRepository {
-    override fun observeLocalIdentity(): Flow<LocalIdentity?> =
-        flowOf(userId?.let { LocalIdentity(userId = it, email = "medtech@example.com", displayName = "Dr. Reyes") })
+private class PrFakeAuthRepository(
+    private val userId: String?,
+    private val identity: LocalIdentity? = userId?.let {
+        LocalIdentity(userId = it, email = "medtech@example.com", displayName = "Dr. Reyes")
+    },
+) : AuthRepository {
+    override fun observeLocalIdentity(): Flow<LocalIdentity?> = flowOf(identity)
     override suspend fun currentLocalUserId(): String? = userId
     override suspend fun isAuthenticated(): Boolean = userId != null
     override suspend fun signIn(email: String, password: String, humanCheckToken: String?) = Unit
