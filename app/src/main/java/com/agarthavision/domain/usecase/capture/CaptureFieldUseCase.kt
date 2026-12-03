@@ -1,7 +1,6 @@
 package com.agarthavision.domain.usecase.capture
 
 import com.agarthavision.data.repository.FlaggedFrameStore
-import com.agarthavision.domain.inference.InferenceQueue
 import com.agarthavision.domain.inference.InferenceState
 import com.agarthavision.domain.model.FlaggedFrame
 import com.agarthavision.domain.model.FrameSource
@@ -9,14 +8,14 @@ import java.time.Instant
 import javax.inject.Inject
 
 /**
- * Records a shutter tap: saves the frame at once, queued for a model output that arrives later.
+ * Records a shutter tap: saves the frame at once, waiting for the medtech to keep or retake it.
  *
  * **Capture waits on nothing.** It used to run inference first and only then write the row, so
- * every tap waited on the network, and an unreachable container turned the frame into a Manual
- * Capture on the spot, with no way to get a model output later. Now the row is written
- * immediately as [InferenceState.QUEUED], and the background queue (`InferenceQueueProcessor`)
- * gives it a model output afterwards: the cloud first, the on-device model when the cloud cannot
- * be reached.
+ * every tap waited on the network. Then it queued every tap for the background queue straight
+ * away, so a blurry photo still cost an inference run and a cloud request. Now the row is
+ * written immediately as [InferenceState.AWAITING_REVIEW] and nothing is asked of any model
+ * (14zcqnu1eg2). The capture screen shows the photo; Keep ([KeepCapturedFrameUseCase]) moves it
+ * to the queue, Retake deletes it.
  *
  * The frame is saved as [FrameSource.MODEL] with no predictions yet. That combination alone used
  * to mean a clean field, so every reader now checks the inference state first: until it is
@@ -28,7 +27,6 @@ import javax.inject.Inject
  */
 class CaptureFieldUseCase @Inject constructor(
     private val flaggedFrameStore: FlaggedFrameStore,
-    private val inferenceQueue: InferenceQueue,
 ) {
     /**
      * @param sessionId the active recording session ID.
@@ -49,12 +47,10 @@ class CaptureFieldUseCase @Inject constructor(
                     inferenceModelVersion = null,
                     imageWidth = null,
                     imageHeight = null,
-                    inferenceState = InferenceState.QUEUED,
+                    inferenceState = InferenceState.AWAITING_REVIEW,
                 ),
             )
-            // After the write, never before: the queue reads the row, so waking it first could
-            // find nothing and go back to sleep with this frame unseen.
-            inferenceQueue.notifyQueued()
+            // The queue is not woken: it skips a frame awaiting review, and Keep wakes it.
             CaptureOutcome(sampleId)
         }
 }
@@ -68,8 +64,9 @@ class CaptureFieldUseCase @Inject constructor(
  * A confirmation that reads the head is therefore a confirmation about an arbitrary frame, which
  * is exactly the bug this return value exists to make impossible.
  *
- * There is no source on it any more. Every tap is queued for a model output, and whether one
- * arrives is decided later by the inference queue, not by the tap (14zcqntj6nz).
+ * There is no source on it any more. Whether a model output arrives is decided later, by the
+ * medtech keeping the photo and then by the inference queue, not by the tap (14zcqntj6nz,
+ * 14zcqnu1eg2).
  *
  * @property sampleId primary key of the row this tap wrote.
  */

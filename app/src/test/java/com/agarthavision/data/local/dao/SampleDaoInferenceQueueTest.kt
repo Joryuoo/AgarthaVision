@@ -56,6 +56,69 @@ class SampleDaoInferenceQueueTest {
     @After
     fun tearDown() = db.close()
 
+    // ── keep or retake (14zcqnu1eg2) ──────────────────────────────────────────────────────────
+
+    @Test
+    fun `AC1 a frame awaiting review is never listed or claimed by the queue`() = runTest {
+        seedSession()
+        sampleDao.upsertSample(sample("waiting", timestamp = 100, inferenceState = "awaiting_review"))
+        sampleDao.upsertSample(sample("kept", timestamp = 200))
+
+        assertEquals(listOf("kept"), repository.queuedSampleIds())
+        assertFalse(repository.claim("waiting"))
+        assertEquals(InferenceState.AWAITING_REVIEW, sampleDao.getSampleById("waiting")!!.effectiveInferenceState())
+    }
+
+    @Test
+    fun `AC3 keep moves a frame awaiting review into the queue exactly once`() = runTest {
+        seedSession()
+        sampleDao.upsertSample(sample("waiting", inferenceState = "awaiting_review"))
+
+        assertTrue(repository.keep("waiting"))
+        assertFalse(repository.keep("waiting"))
+
+        assertEquals(listOf("waiting"), repository.queuedSampleIds())
+    }
+
+    @Test
+    fun `AC3 keep refuses a frame that is not awaiting review`() = runTest {
+        seedSession()
+        sampleDao.upsertSample(sample("running", inferenceState = "in_inference"))
+        sampleDao.upsertSample(sample("verified", inferenceState = "awaiting_review", status = "verified"))
+
+        assertFalse(repository.keep("running"))
+        assertFalse(repository.keep("verified"))
+        assertFalse(repository.keep("gone"))
+        assertEquals("in_inference", sampleDao.getSampleById("running")!!.inferenceState)
+    }
+
+    @Test
+    fun `AC5 release keeps the medtech's waiting frames outside the active session only`() = runTest {
+        seedSession()
+        seedOtherSession()
+        sampleDao.upsertSample(sample("here", inferenceState = "awaiting_review"))
+        sampleDao.upsertSample(sample("there", inferenceState = "awaiting_review", sessionId = OTHER_SESSION_ID))
+        sampleDao.upsertSample(
+            sample("colleague", inferenceState = "awaiting_review", sessionId = OTHER_SESSION_ID, userId = "user-2"),
+        )
+
+        assertEquals(1, repository.releaseAwaitingReview(SESSION_ID, USER_ID))
+
+        assertEquals("awaiting_review", sampleDao.getSampleById("here")!!.inferenceState)
+        assertEquals("queued", sampleDao.getSampleById("there")!!.inferenceState)
+        assertEquals("awaiting_review", sampleDao.getSampleById("colleague")!!.inferenceState)
+    }
+
+    @Test
+    fun `a frame awaiting review can be cancelled to manual`() = runTest {
+        seedSession()
+        sampleDao.upsertSample(sample("waiting", inferenceState = "awaiting_review"))
+
+        assertTrue(repository.cancel("waiting"))
+
+        assertEquals(InferenceState.MANUAL, sampleDao.getSampleById("waiting")!!.effectiveInferenceState())
+    }
+
     // ── the queue ────────────────────────────────────────────────────────────────────────────
 
     @Test
@@ -268,6 +331,20 @@ class SampleDaoInferenceQueueTest {
     private suspend fun stateOf(sampleId: String): InferenceState =
         sampleDao.getSampleById(sampleId)!!.effectiveInferenceState()
 
+    /** A second session for the same patient. Only the session: re-upserting the patient would replace it. */
+    private suspend fun seedOtherSession() {
+        db.sessionDao().upsertSession(
+            SessionEntity(
+                sessionId = OTHER_SESSION_ID,
+                userId = USER_ID,
+                patientId = PATIENT_ID,
+                deviceId = "device-1",
+                startedAt = 2_000L,
+                label = "Smear B",
+            ),
+        )
+    }
+
     private suspend fun seedSession() {
         db.patientDao().upsertPatient(
             PatientEntity(
@@ -303,10 +380,12 @@ class SampleDaoInferenceQueueTest {
         inferenceState: String = "queued",
         isManual: Boolean = false,
         attempts: Int = 0,
+        sessionId: String = SESSION_ID,
+        userId: String = USER_ID,
     ) = SampleEntity(
         sampleId = id,
-        sessionId = SESSION_ID,
-        userId = USER_ID,
+        sessionId = sessionId,
+        userId = userId,
         deviceId = "device-1",
         timestamp = timestamp,
         imagePath = "/tmp/$id.jpg",
@@ -340,5 +419,6 @@ class SampleDaoInferenceQueueTest {
         const val USER_ID = "user-1"
         const val PATIENT_ID = "patient-1"
         const val SESSION_ID = "session-1"
+        const val OTHER_SESSION_ID = "session-2"
     }
 }
