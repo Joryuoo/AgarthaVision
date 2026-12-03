@@ -59,10 +59,6 @@ internal object VerifyTestTags {
     /** The layer that swallows input over the sheet while a save is in flight. */
     const val SAVING_INPUT_BLOCKER = "saving_input_blocker"
 
-    /** Discard-changes confirmation dialog when leaving/discarding unsaved edits. */
-    const val DISCARD_CHANGES_CONFIRM = "discard_changes_confirm"
-    const val DISCARD_CHANGES_DISMISS = "discard_changes_dismiss"
-
     /** Custom-species dialog opened by [SPECIES_CHIP_OTHER]. */
     const val CUSTOM_SPECIES_FIELD = "custom_species_field"
     const val CUSTOM_SPECIES_SAVE = "custom_species_save"
