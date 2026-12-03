@@ -1,8 +1,8 @@
 ---
 type: process
 status: verified
-verified: 2026-12-01
-commit: 8284ed25
+verified: 2026-12-03
+commit: 8ba272d4
 ---
 
 # sign-in
@@ -47,20 +47,26 @@ the same identity signing in with a new password.
    protection is off.
 3. **Authenticate, then cache.** `SignInUseCase` → `SupabaseAuthRepository.kt::signIn` signs in
    with email, password and the token (`captchaToken`), then `LocalIdentityCache.kt::saveIdentity` writes user id,
-   email and display name (`full_name` from auth metadata) to DataStore. Supabase checks the
+   email and any real `full_name` from auth metadata (blank and `'Pending Profile Setup'`
+   placeholders normalize to null via `LocalIdentity.kt::normalizeDisplayName`) to DataStore. Supabase checks the
    token with Cloudflare; a refused one (`captcha_failed`) becomes `HumanCheckRejectedException`,
    and the screen says the security check expired or did not pass, never that the password was
    wrong. A banned account (`user_banned`, which is what deactivating a laboratory in the Admin
    Console does) becomes `LaboratoryAccessInactiveException`, and the screen says the laboratory's
    access is not active and to contact its administrator, not the server's "User is banned".
    Other refusals (wrong password, unknown e-mail) still show the server's own message.
-   The authenticated app also reads the member's own laboratory name and optional PNG
-   from the admin repository's `get_my_laboratory_branding` RPC (admin migration 0024).
-   `LocalIdentityCache.kt::saveLaboratory` stores both fields with the signed-in identity.
-   Consumers read them through `LocalIdentity.laboratory` while offline. The sign-in
-   fetch has a short timeout. `SyncWorker.kt::doWork` retries during online sync.
-   A failed fetch keeps the same account's last successful result. A successful response
-   with no active laboratory clears it, and a laboratory without a logo keeps just its name.
+   `SupabaseAuthRepository.kt::refreshProfileAndBranding` also reads the member's own
+   `profiles.full_name` (`ProfileRemoteDataSource.kt::fetchOwnFullName` →
+   `LocalIdentityCache.kt::saveDisplayName`, falling back to auth `user_metadata.full_name` when
+   `profiles.full_name` is absent or `'Pending Profile Setup'`, so console-invited medtechs
+   receive their real name) alongside the active laboratory name and optional PNG from
+   `get_my_laboratory_branding` (admin migration 0024, stored via
+   `LocalIdentityCache.kt::saveLaboratory`). Consumers read `displayName` and `laboratory`
+   offline from `LocalIdentity`. The sign-in refresh has a short timeout;
+   `FetchRemoteDataUseCase.kt::invoke` (manual "Sync now" and background pulls) and
+   `SyncWorker.kt::doWork` retry both during online sync. A failed fetch keeps the same
+   account's last successful result. A successful response with no active laboratory clears it,
+   and a laboratory without a logo keeps just its name.
 4. **Await the patient list only, then leave the screen.** `LoginViewModel` calls
    `CompleteSignInUseCase`, which awaits `FetchRemoteDataUseCase::pullPatientsOnly` (about a
    second or two) and then calls `SyncScheduler::requestSyncAfterSignIn`, even if the pull failed.
@@ -186,8 +192,9 @@ upload.
 
 **Does not hit**
 - Local data, on a password change. Nothing is pushed, pulled, discarded or re-owned.
-- `profiles`. The app never reads the row; role and admin capability live only in RLS
-  ([`Profile`](../objects/Profile.md)).
+- `profiles` writes or `role` / admin checks. The app reads only the medtech's own `full_name`
+  (`ProfileRemoteDataSource.kt::fetchOwnFullName`) and colleagues' `full_name`; role and admin
+  capability live only in RLS ([`Profile`](../objects/Profile.md)).
 - Frames still queued for inference in a session that *did* sync. They stay on the device.
 
 ## Surfaces

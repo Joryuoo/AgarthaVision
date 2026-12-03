@@ -2,7 +2,6 @@ package com.agarthavision.domain.usecase.records
 
 import com.agarthavision.data.local.dao.SampleSpeciesFindingDao
 import com.agarthavision.data.supabase.SyncReportUseCase
-import com.agarthavision.domain.model.LocalIdentity
 import com.agarthavision.domain.model.Patient
 import com.agarthavision.domain.model.Report
 import com.agarthavision.domain.model.ReportConfig
@@ -151,16 +150,6 @@ class GenerateSessionReportUseCase @Inject constructor(
         report
     }.onFailure { throwable ->
         if (throwable is CancellationException) throw throwable
-    }
-
-    /**
-     * The medtech's name as printed on the report: display name first, falling back to email
-     * or user id if an unauthenticated or cached record has no profile name.
-     */
-    private fun resolveGeneratedByName(userId: String, identity: LocalIdentity?): String {
-        return identity?.displayName?.takeIf { it.isNotBlank() }
-            ?: identity?.email?.takeIf { it.isNotBlank() }
-            ?: userId
     }
 
     private suspend fun buildReportPatient(

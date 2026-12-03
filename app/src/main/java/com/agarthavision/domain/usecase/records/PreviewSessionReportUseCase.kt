@@ -1,7 +1,6 @@
 package com.agarthavision.domain.usecase.records
 
 import com.agarthavision.data.local.dao.SampleSpeciesFindingDao
-import com.agarthavision.domain.model.LocalIdentity
 import com.agarthavision.domain.model.Patient
 import com.agarthavision.domain.model.ReportConfig
 import com.agarthavision.domain.model.ReportMetadata
@@ -97,12 +96,6 @@ class PreviewSessionReportUseCase @Inject constructor(
         reportPdfRenderer.render(pdfDoc)
     }.onFailure { throwable ->
         if (throwable is CancellationException) throw throwable
-    }
-
-    private fun resolveGeneratedByName(userId: String, identity: LocalIdentity?): String {
-        return identity?.displayName?.takeIf { it.isNotBlank() }
-            ?: identity?.email?.takeIf { it.isNotBlank() }
-            ?: userId
     }
 
     private suspend fun buildReportPatient(

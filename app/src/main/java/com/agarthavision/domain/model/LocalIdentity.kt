@@ -12,12 +12,20 @@ data class LocalIdentity(
     val userId: String,
     /** Email the user signed in with; shown in the Dashboard account state. */
     val email: String,
-    /** Medtech's required full name (14zcqntx3v6). Defaults to [PENDING_PROFILE_PLACEHOLDER] if not supplied. */
-    val displayName: String = PENDING_PROFILE_PLACEHOLDER,
+    /** Medtech's cached full name from `profiles.full_name` (or auth metadata fallback), or null when unknown. */
+    val displayName: String? = null,
     /** Last known branding for the signed-in medtech's active laboratory. */
     val laboratory: LaboratoryBranding? = null,
 ) {
     companion object {
         const val PENDING_PROFILE_PLACEHOLDER = "Pending Profile Setup"
+
+        /**
+         * Returns a trimmed real display name, or null when [raw] is null, blank, or the
+         * temporary [PENDING_PROFILE_PLACEHOLDER] sentinel.
+         */
+        fun normalizeDisplayName(raw: String?): String? = raw
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals(PENDING_PROFILE_PLACEHOLDER, ignoreCase = true) }
     }
 }

@@ -19,9 +19,11 @@ as working.
   (`domain/usecase/auth/ResolveAuthGateUseCase.kt`). Unowned local data and deferred-claim
   flows (`ClaimLocalDataUseCase`, `claim_exempt`) have been removed; all rows have an owner
   from the moment they are created.
-- **Cached local identity.** The signed-in user id, email, and display name are cached in
-  DataStore so offline work is attributed to the last medtech
-  (`data/repository/SupabaseAuthRepository.kt::cacheIdentity`).
+- **Cached local identity.** The signed-in user id, email, real display name (fetched from
+  `profiles.full_name` with auth metadata fallback), and active laboratory branding are cached
+  in DataStore so offline work and reports carry the last medtech's identity
+  (`data/repository/LocalIdentityCache.kt::saveIdentity`,
+  `data/repository/SupabaseAuthRepository.kt::refreshProfileAndBranding`).
 - **Sign-out** revokes the Supabase token *and* clears the cached identity, returning the
   device to the signed-out state. `domain/usecase/auth/SignOutUseCase.kt`,
   `data/repository/SupabaseAuthRepository.kt::signOut`.

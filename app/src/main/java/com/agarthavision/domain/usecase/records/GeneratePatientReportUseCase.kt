@@ -269,12 +269,6 @@ class GeneratePatientReportUseCase @Inject constructor(
         )
     }
 
-    private fun resolveGeneratedByName(userId: String, identity: LocalIdentity?): String {
-        return identity?.displayName?.takeIf { it.isNotBlank() }
-            ?: identity?.email?.takeIf { it.isNotBlank() }
-            ?: userId
-    }
-
     companion object {
         const val NO_VERIFIED_SAMPLES_MESSAGE = "Verify at least one sample to generate a report."
         const val PATIENT_NOT_ON_DEVICE_MESSAGE =

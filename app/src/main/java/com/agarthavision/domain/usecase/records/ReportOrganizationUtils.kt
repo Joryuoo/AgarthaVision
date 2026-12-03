@@ -3,10 +3,21 @@ package com.agarthavision.domain.usecase.records
 import com.agarthavision.domain.model.Detection
 import com.agarthavision.domain.model.DetectionVerdict
 import com.agarthavision.domain.model.EggSpecies
+import com.agarthavision.domain.model.LocalIdentity
 import com.agarthavision.domain.model.Patient
 import com.agarthavision.domain.model.PatientNameOption
 import com.agarthavision.domain.model.ReportPdfSampleItem
 import com.agarthavision.domain.model.Sample
+
+/**
+ * Resolves the medtech's reviewer name carried on generated and previewed reports:
+ * real display name first (never blank and never [LocalIdentity.PENDING_PROFILE_PLACEHOLDER]),
+ * falling back to email, then [userId].
+ */
+fun resolveGeneratedByName(userId: String, identity: LocalIdentity?): String =
+    LocalIdentity.normalizeDisplayName(identity?.displayName)
+        ?: identity?.email?.trim()?.takeIf { it.isNotEmpty() }
+        ?: userId
 
 /**
  * Derives an organization name from a medtech's email address by extracting the domain name.
