@@ -34,11 +34,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CropFree
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -46,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -78,10 +81,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,11 +95,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.request.ImageRequest
 import com.agarthavision.R
 import com.agarthavision.domain.inference.InferenceState
+import com.agarthavision.domain.inference.Prediction
 import com.agarthavision.domain.model.EggSpecies
 import com.agarthavision.domain.model.EggStage
 import com.agarthavision.domain.model.FlaggedFrame
+import com.agarthavision.domain.model.FrameSource
 import com.agarthavision.domain.usecase.records.SampleImageSource
 import com.agarthavision.domain.usecase.records.SampleImageUnavailableReason
+import com.agarthavision.domain.usecase.verify.Finding
 import com.agarthavision.domain.usecase.verify.VerificationAnswers
 import com.agarthavision.domain.usecase.verify.VerificationTarget
 import com.agarthavision.ui.components.AgarthaButton
@@ -103,10 +111,13 @@ import com.agarthavision.ui.components.AgarthaToastHost
 import com.agarthavision.ui.components.LocalAppLocked
 import com.agarthavision.ui.components.ResizeForKeyboard
 import com.agarthavision.ui.components.rememberAgarthaToastState
+import com.agarthavision.ui.records.isBinomial
 import com.agarthavision.ui.theme.AgarthaTheme
+import com.agarthavision.ui.theme.AgarthaVisionTheme
 import com.agarthavision.ui.theme.AppColors
 import com.agarthavision.ui.theme.DialogShape
 import java.io.File
+import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -602,8 +613,9 @@ private fun EnlargedImageOverlay(
     }
 }
 
+@VisibleForTesting
 @Composable
-private fun VerificationCurrentDetection(
+internal fun VerificationCurrentDetection(
     state: VerificationUiState,
     actions: VerificationSheetActions,
     frame: FlaggedFrame,
@@ -614,22 +626,18 @@ private fun VerificationCurrentDetection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(VerifyTestTags.CURRENT_DETECTION_CARD)
             .background(AgarthaTheme.colors.surface, RoundedCornerShape(16.dp))
             .border(1.dp, AgarthaTheme.colors.border, RoundedCornerShape(16.dp))
             .padding(16.dp),
     ) {
-        val modelPredictionName = currentPrediction?.let { pred ->
-            EggSpecies.fromClassLabel(pred.classLabel)?.displayName ?: pred.classLabel
-        }
         CycleRow(
             indicator = stringResource(
                 R.string.verify_detection_counter,
                 state.currentDetectionIndex + 1,
                 boxCount,
             ),
-            subtitle = modelPredictionName?.let {
-                stringResource(R.string.verify_detection_species_subtitle, it)
-            } ?: stringResource(R.string.verify_detection_subtitle),
+            subtitle = stringResource(R.string.verify_detection_subtitle),
             prevDescription = stringResource(R.string.verify_prev_egg),
             nextDescription = stringResource(R.string.verify_next_egg),
             prevTag = VerifyTestTags.DETECTION_PREV,
@@ -642,6 +650,11 @@ private fun VerificationCurrentDetection(
             onPrev = actions.onDetectionPrev,
             onNext = actions.onDetectionNext,
             modifier = Modifier.padding(bottom = 12.dp),
+        )
+
+        DetectionStatusBadge(
+            isEgg = currentAnswers?.isEgg,
+            modifier = Modifier.padding(bottom = 10.dp),
         )
 
         BoxQuestionChain(
@@ -866,127 +879,173 @@ private fun BoundingBoxesToggle(checked: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun UnansweredDetectionCard(
+private fun DetectionStatusBadge(
+    isEgg: Boolean?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AgarthaTheme.colors
+    val spec = when (isEgg) {
+        null -> StatusBadgeSpec(
+            containerColor = colors.goldTint,
+            contentColor = colors.goldText,
+            icon = Icons.Outlined.Schedule,
+            labelRes = R.string.verify_unanswered_badge,
+        )
+        true -> StatusBadgeSpec(
+            containerColor = colors.successTint,
+            contentColor = colors.successText,
+            icon = Icons.Outlined.CheckCircle,
+            labelRes = R.string.verify_answered_badge,
+        )
+        false -> StatusBadgeSpec(
+            containerColor = colors.surfaceMuted,
+            contentColor = colors.textPrimary,
+            icon = Icons.Outlined.Block,
+            labelRes = R.string.verify_not_egg_badge,
+        )
+    }
+    Surface(
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag(VerifyTestTags.DETECTION_STATUS_BADGE),
+        shape = RoundedCornerShape(999.dp),
+        color = spec.containerColor,
+        contentColor = spec.contentColor,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = spec.icon,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = stringResource(spec.labelRes),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+private data class StatusBadgeSpec(
+    val containerColor: Color,
+    val contentColor: Color,
+    val icon: ImageVector,
+    val labelRes: Int,
+)
+
+@Composable
+private fun UnansweredDetectionPrompt(
     suggestedSpecies: EggSpecies?,
     detectionIndex: Int,
     actions: VerificationSheetActions,
 ) {
+    val colors = AgarthaTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .testTag(VerifyTestTags.QUESTION_Q1)
-            .clip(RoundedCornerShape(12.dp))
-            .background(AgarthaTheme.colors.surfaceVariant.copy(alpha = 0.5f))
-            .border(1.dp, AgarthaTheme.colors.borderStrong, RoundedCornerShape(12.dp))
-            .padding(12.dp),
+            .testTag(VerifyTestTags.QUESTION_Q1),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(bottom = 6.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.verify_unanswered_badge),
-                color = AgarthaTheme.colors.accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .background(AgarthaTheme.colors.accentTint2, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.verify_q1),
-                color = AgarthaTheme.colors.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
         if (suggestedSpecies != null) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(bottom = 10.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             ) {
                 Text(
                     text = stringResource(R.string.verify_suggested_species_label),
-                    color = AgarthaTheme.colors.textSecondary,
-                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
                 )
-                Spacer(Modifier.width(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = suggestedSpecies.displayName,
-                    color = AgarthaTheme.colors.textPrimary,
-                    fontSize = 13.sp,
+                    color = colors.textPrimary,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontStyle = FontStyle.Italic,
-                )
-            }
-        } else {
-            Spacer(Modifier.height(4.dp))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = { actions.onConfirmDetection(detectionIndex) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(VerifyTestTags.CONFIRM_DETECTION),
-                shape = RoundedCornerShape(8.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = AgarthaTheme.colors.accent,
-                    contentColor = AgarthaTheme.colors.onAccent,
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.verify_confirm_detection),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                )
-            }
-            OutlinedButton(
-                onClick = { actions.onRejectDetection(detectionIndex) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag(VerifyTestTags.REJECT_DETECTION),
-                shape = RoundedCornerShape(8.dp),
-                border = BorderStroke(1.dp, AgarthaTheme.colors.borderStrong),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = AgarthaTheme.colors.textPrimary,
-                ),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.verify_not_an_egg),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    fontStyle = if (suggestedSpecies != EggSpecies.OTHER &&
+                        suggestedSpecies.displayName.isBinomial()
+                    ) {
+                        FontStyle.Italic
+                    } else {
+                        FontStyle.Normal
+                    },
+                    modifier = Modifier.testTag(VerifyTestTags.DETECTION_SUGGESTED_SPECIES),
                 )
             }
         }
-        if (suggestedSpecies != null) {
-            TextButton(
-                onClick = {
-                    actions.onConfirmDetection(detectionIndex)
-                    actions.onSpeciesConfirmed(false)
+        Text(
+            text = stringResource(
+                if (suggestedSpecies != null) {
+                    R.string.verify_unanswered_question_suggested
+                } else {
+                    R.string.verify_unanswered_question_generic
                 },
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .testTag(VerifyTestTags.CHANGE_SPECIES)
-                    .padding(top = 2.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.verify_action_change_species),
-                    color = AgarthaTheme.colors.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+            ),
+            color = colors.textPrimary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            DetectionAnswerButton(
+                label = stringResource(R.string.verify_confirm_detection),
+                tag = VerifyTestTags.CONFIRM_DETECTION,
+                onClick = { actions.onConfirmDetection(detectionIndex) },
+            )
+            if (suggestedSpecies != null) {
+                DetectionAnswerButton(
+                    label = stringResource(R.string.verify_action_change_species),
+                    tag = VerifyTestTags.CHANGE_SPECIES,
+                    onClick = {
+                        actions.onConfirmDetection(detectionIndex)
+                        actions.onSpeciesConfirmed(false)
+                    },
                 )
             }
+            DetectionAnswerButton(
+                label = stringResource(R.string.verify_not_an_egg),
+                tag = VerifyTestTags.REJECT_DETECTION,
+                onClick = { actions.onRejectDetection(detectionIndex) },
+            )
         }
+    }
+}
+
+@Composable
+private fun DetectionAnswerButton(
+    label: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val colors = AgarthaTheme.colors
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag(tag),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, colors.borderStrong),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = colors.surface,
+            contentColor = colors.textPrimary,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1022,7 +1081,7 @@ private fun BoxQuestionChain(
     suggestions: List<String> = emptyList(),
 ) {
     if (answers?.isEgg == null) {
-        UnansweredDetectionCard(
+        UnansweredDetectionPrompt(
             suggestedSpecies = suggestedSpecies,
             detectionIndex = detectionIndex,
             actions = actions,
@@ -1462,4 +1521,85 @@ private fun Modifier.collapseOnOutsideTap(
         if (isTap) onOutsideTap(index)
     }
 }
+
+@Composable
+private fun DetectionCardPreviewSample(
+    darkTheme: Boolean,
+    answers: VerificationAnswers,
+    classLabel: String = "Hookworm",
+    predictionCount: Int = 1,
+) {
+    val frame = FlaggedFrame(
+        sampleId = "preview-sample",
+        sessionId = "preview-session",
+        capturedAt = Instant.EPOCH,
+        jpegBytes = ByteArray(0),
+        predictions = List(predictionCount) {
+            Prediction(classLabel, 0.91f, 100f, 100f, 50f, 50f)
+        },
+        source = FrameSource.MODEL,
+    )
+    AgarthaVisionTheme(darkTheme = darkTheme) {
+        Box(
+            modifier = Modifier
+                .background(AgarthaTheme.colors.background)
+                .padding(16.dp),
+        ) {
+            VerificationCurrentDetection(
+                state = VerificationUiState(
+                    frame = frame,
+                    findings = List(predictionCount) { index ->
+                        Finding(
+                            prediction = frame.predictions[index],
+                            answers = if (index == 0) answers else VerificationAnswers(),
+                        )
+                    },
+                ),
+                actions = VerificationSheetActions(),
+                frame = frame,
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun DetectionCardUnansweredLightPreview() {
+    DetectionCardPreviewSample(darkTheme = false, answers = VerificationAnswers())
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun DetectionCardUnansweredDarkPreview() {
+    DetectionCardPreviewSample(
+        darkTheme = true,
+        answers = VerificationAnswers(),
+        classLabel = "Ascaris lumbricoides",
+        predictionCount = 2,
+    )
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun DetectionCardAnsweredLightPreview() {
+    DetectionCardPreviewSample(
+        darkTheme = false,
+        answers = VerificationAnswers(
+            isEgg = true,
+            isBoxCorrect = true,
+            speciesConfirmed = true,
+            species = EggSpecies.HOOKWORM,
+        ),
+    )
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun DetectionCardNotAnEggLightPreview() {
+    DetectionCardPreviewSample(
+        darkTheme = false,
+        answers = VerificationAnswers(isEgg = false),
+    )
+}
+
 

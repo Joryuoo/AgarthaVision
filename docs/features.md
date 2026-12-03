@@ -126,9 +126,12 @@ as working.
 
 ### Validation (human-in-the-loop)
 - **Unanswered model detections by default.** Each detected box opens unanswered on first
-  verification (`isEgg = null`), requiring explicit medtech action before submission. A
-  correct detection can be fully confirmed in a single tap via "Confirm detection", or rejected
-  in a single tap via "Not an egg". Detections confirmed as eggs display standard checkboxes:
+  verification (`isEgg = null`), requiring explicit medtech action before submission. The
+  detection card (`ui/verify/VerificationSheet.kt::VerificationCurrentDetection`) shows a
+  clear state badge ("Needs your answer", "Answered", or "Answered · Not an egg" via
+  `::DetectionStatusBadge`). Unanswered detections display the AI suggestion once, a question
+  prompt, and equal-weight 1-tap options ("Confirm detection", "Different species", and "Not an
+  egg" via `::UnansweredDetectionPrompt`). Detections confirmed as eggs display standard checkboxes:
   Q1 "There is a parasitic egg in this box", Q2 "The bounding box is correctly placed", Q3 "This
   egg is <species>" (`ui/verify/VerificationSheet.kt::CheckQuestion`). Submit is disabled while
   any detection remains unanswered, with remaining count indicated in the footer note. Clean fields
