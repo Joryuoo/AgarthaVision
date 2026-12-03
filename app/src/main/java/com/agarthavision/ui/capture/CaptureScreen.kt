@@ -320,6 +320,33 @@ fun CaptureScreen(
     // to expanded each time the connection is freshly lost.
     var bannerCollapsed by remember(state.isConnectionLost) { mutableStateOf(false) }
 
+    // Banner and toast are stacked in one column rather than both being pinned to the same
+    // offset - they could previously occupy the same band at once, because a shutter tap still
+    // records a frame while the connection-loss banner is latched. The same column is drawn
+    // inside the keep-or-retake review while a photo is waiting, so neither is ever hidden.
+    val notices: @Composable (Modifier) -> Unit = { columnModifier ->
+        Column(
+            modifier = columnModifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ConnectionLossBanner(
+                visible = state.isConnectionLost && !bannerCollapsed,
+                isProbing = state.isProbingConnection,
+                onResume = viewModel::resumeConnection,
+                onCollapse = { bannerCollapsed = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp),
+            )
+            AgarthaToastHost(
+                state = toastState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -398,34 +425,6 @@ fun CaptureScreen(
             }
         }
 
-        // The row beneath the top chrome. Banner and toast are stacked in one column rather
-        // than both being pinned to the same offset - they could previously occupy the same
-        // band at once, because a shutter tap still records a frame while the connection-loss
-        // banner is latched. That was acknowledged in a comment and deferred; this is it.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .padding(top = 108.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ConnectionLossBanner(
-                visible = state.isConnectionLost && !bannerCollapsed,
-                isProbing = state.isProbingConnection,
-                onResume = viewModel::resumeConnection,
-                onCollapse = { bannerCollapsed = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp),
-            )
-            AgarthaToastHost(
-                state = toastState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-            )
-        }
-
         // Bottom chrome (77b5 style)
         Row(
             modifier = Modifier
@@ -479,24 +478,20 @@ fun CaptureScreen(
             }
         }
 
-        // Screenshot-style preview of the photo just taken, above the gallery thumbnail.
-        CapturePhotoPreview(
-            photo = state.capturePreview,
-            onOpen = viewModel::onCapturePreviewOpened,
-            onDismiss = viewModel::onCapturePreviewDismissed,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 20.dp, bottom = 140.dp),
-        )
-    }
-
-    state.viewedPhoto?.let { photo ->
-        PhotoViewerOverlay(
-            imageModel = photo.jpegBytes,
-            onDismiss = viewModel::onPhotoViewerDismissed,
-            onDiscard = viewModel::onPhotoDiscarded,
-        )
+        val reviewPhoto = state.reviewPhoto
+        if (reviewPhoto == null) {
+            // The row beneath the top chrome.
+            notices(Modifier.align(Alignment.TopCenter).padding(top = 108.dp))
+        } else {
+            // Keep or retake the photo just taken (14zcqnu1eg2). Covers the shutter until it is
+            // answered; the banner and toast move inside it so they stay visible.
+            CaptureReviewOverlay(
+                photo = reviewPhoto,
+                onKeep = viewModel::onKeep,
+                onRetake = viewModel::onRetakeConfirmed,
+                notices = { notices(Modifier) },
+            )
+        }
     }
 }
 

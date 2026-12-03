@@ -9,8 +9,11 @@ import com.agarthavision.core.session.SessionManager
 import com.agarthavision.core.session.SessionState
 import com.agarthavision.core.util.ElapsedClock
 import com.agarthavision.data.repository.FlaggedFrameStore
+import com.agarthavision.domain.inference.InferenceState
 import com.agarthavision.domain.model.FlaggedFrame
 import com.agarthavision.domain.usecase.capture.CaptureFieldUseCase
+import com.agarthavision.domain.usecase.capture.KeepCapturedFrameUseCase
+import com.agarthavision.domain.usecase.capture.ReleaseAwaitingCapturesUseCase
 import com.agarthavision.domain.usecase.verify.DeleteQueueItemsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,8 +32,8 @@ import javax.inject.Inject
  * Start/Stop control any more; the picker creates sessions, and only [endSession]
  * closes one. Capture is medtech-triggered (Track 2.13): there is no auto-timer or
  * inference pause/resume sub-state any more — [onCapture] snapshots the cached frame
- * and saves it, queued for the background inference queue. Nothing on this screen waits on
- * a model, so there is no busy state (14zcqntj6nz).
+ * and saves it, awaiting review. Nothing on this screen waits on a model, so there is no busy
+ * state (14zcqntj6nz).
  *
  * **Upstream collectors** (wired in `init`):
  * - [sessionManager].state → updates the active-session mirror in [CaptureState].
@@ -39,9 +42,12 @@ import javax.inject.Inject
  *   The latch is cleared **only** by a successful [resumeConnection] probe (per
  *   CONTEXT.md).
  *
- * **Capture confirmation:** each saved tap sets [CaptureState.capturePreview], the photo
- * just taken, which the screen shows as a thumbnail. Opening it moves it to
- * [CaptureState.viewedPhoto] (a photo-only viewer, not the verification sheet). The queue
+ * **Keep or retake (14zcqnu1eg2):** every saved tap is a frame awaiting review, and
+ * [CaptureState.reviewPhoto] is the oldest one in the active session. The screen shows it over
+ * the camera with Keep ([onKeep]: to the inference queue) and Retake ([onRetakeConfirmed]:
+ * deleted, never inferred). The photo is read from the store rather than held here, so one
+ * left waiting by a killed process is shown again when the screen comes back. One left waiting
+ * in another session is released to the queue ([ReleaseAwaitingCapturesUseCase]). The queue
  * lives on its own route (`VerificationQueueScreen` + `VerificationQueueViewModel`); Capture
  * navigates there via a callback.
  *
@@ -57,6 +63,8 @@ class CaptureViewModel @Inject constructor(
     private val captureFieldUseCase: CaptureFieldUseCase,
     private val clock: ElapsedClock,
     private val deleteQueueItems: DeleteQueueItemsUseCase,
+    private val keepCapturedFrame: KeepCapturedFrameUseCase,
+    private val releaseAwaitingCaptures: ReleaseAwaitingCapturesUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CaptureState())
@@ -86,19 +94,37 @@ class CaptureViewModel @Inject constructor(
                             activeSessionLabel = sessionState.session.label,
                         )
                     }
-                    // A photo belongs to the smear it was taken in: never carry it across.
+                    // A photo belongs to the smear it was taken in: never carry it across. The
+                    // store re-emits for the new session and sets the next one, if any.
                     if (next.activeSessionId != current.activeSessionId) {
-                        next.copy(capturePreview = null, viewedPhoto = null)
+                        next.copy(reviewPhoto = null)
                     } else {
                         next
                     }
                 }
+                (sessionState as? SessionState.Active)?.session?.sessionId?.let(::releaseOtherSessions)
             }
         }
 
         viewModelScope.launch {
             flaggedFrameStore.state.collect { frames ->
-                _state.update { it.copy(flaggedFrames = frames) }
+                val (awaiting, reviewable) = frames.partition {
+                    it.inferenceState == InferenceState.AWAITING_REVIEW
+                }
+                // Oldest first, so photos are checked in the order they were taken.
+                val next = awaiting.minWithOrNull(compareBy<FlaggedFrame> { it.capturedAt }.thenBy { it.sampleId })
+                _state.update { current ->
+                    current.copy(
+                        // The badge and thumbnail count frames to verify; a photo not yet kept
+                        // is not one.
+                        flaggedFrames = reviewable,
+                        reviewPhoto = next?.let { frame ->
+                            // Same id: keep the bytes already shown, so a re-read cannot flicker.
+                            current.reviewPhoto?.takeIf { it.sampleId == frame.sampleId }
+                                ?: CapturedPhoto(frame.sampleId, frame.jpegBytes)
+                        },
+                    )
+                }
             }
         }
 
@@ -113,53 +139,38 @@ class CaptureViewModel @Inject constructor(
     }
 
 
-    /** Clears the preview, but only if it is still the one [sampleId] names (a newer tap may have replaced it). */
-    fun onCapturePreviewDismissed(sampleId: String) {
-        _state.update {
-            if (it.capturePreview?.sampleId == sampleId) it.copy(capturePreview = null) else it
-        }
-    }
-
-    /** Moves the preview into the photo viewer. No-op if the preview is no longer [sampleId]. */
-    fun onCapturePreviewOpened(sampleId: String) {
-        _state.update {
-            val preview = it.capturePreview
-            if (preview?.sampleId == sampleId) {
-                it.copy(capturePreview = null, viewedPhoto = preview)
-            } else {
-                it
+    /**
+     * Keeps the photo under review: it leaves review and joins the background inference queue.
+     * The store then re-emits and the screen returns to the camera, or shows the next photo
+     * waiting. A second tap on the same photo finds it already kept and changes nothing.
+     */
+    fun onKeep() {
+        val photo = _state.value.reviewPhoto ?: return
+        viewModelScope.launch {
+            keepCapturedFrame(photo.sampleId).onFailure { throwable ->
+                _state.update { it.copy(errorMessage = throwable.message ?: "Could not keep the photo.") }
             }
         }
     }
 
-    fun onPhotoViewerDismissed() {
-        _state.update { it.copy(viewedPhoto = null) }
+    /**
+     * Deletes the photo under review, after the screen's confirm dialog. It was never queued, so
+     * no model sees it and nothing syncs. Goes through [DeleteQueueItemsUseCase], which
+     * hard-deletes an unverified frame. On failure the photo stays under review and the error is
+     * shown.
+     */
+    fun onRetakeConfirmed() {
+        val photo = _state.value.reviewPhoto ?: return
+        viewModelScope.launch {
+            deleteQueueItems(setOf(photo.sampleId)).onFailure { throwable ->
+                _state.update { it.copy(errorMessage = throwable.message ?: "Could not delete the photo.") }
+            }
+        }
     }
 
-    /**
-     * Discards the photo open in the viewer, after the screen's confirm dialog. Goes through
-     * [DeleteQueueItemsUseCase], so an unreviewed frame is removed outright and anything already
-     * verified is tombstoned, the same as deleting it from the queue. The viewer closes either way:
-     * on failure it would otherwise cover the error toast, and the photo stays in the queue.
-     */
-    fun onPhotoDiscarded() {
-        val photo = _state.value.viewedPhoto ?: return
-        viewModelScope.launch {
-            deleteQueueItems(setOf(photo.sampleId)).fold(
-                onSuccess = {
-                    _state.update {
-                        if (it.viewedPhoto?.sampleId == photo.sampleId) it.copy(viewedPhoto = null) else it
-                    }
-                },
-                onFailure = { throwable ->
-                    _state.update { it.copy(
-                            // Close the viewer too: its backdrop would hide the error toast.
-                            viewedPhoto = null,
-                            errorMessage = throwable.message ?: "Could not discard the photo.",
-                        ) }
-                },
-            )
-        }
+    /** Keeps photos left awaiting review in any session other than [activeSessionId]. */
+    private fun releaseOtherSessions(activeSessionId: String) {
+        viewModelScope.launch { releaseAwaitingCaptures(activeSessionId) }
     }
 
     /**
@@ -203,7 +214,10 @@ class CaptureViewModel @Inject constructor(
     private fun saveOnce(sessionId: String, cached: CachedFrame) {
         val tappedAtMs = clock.elapsedRealtimeMs()
         val inCooldown = lastSavedAtMs?.let { tappedAtMs - it < CAPTURE_COOLDOWN_MS } == true
-        if (cached === lastSavedFrame || inCooldown) return
+        // One photo at a time: the review covers the shutter, and a tap that still lands (a
+        // hardware key, TalkBack) must not stack a second photo behind the first (14zcqnu1eg2).
+        val underReview = _state.value.reviewPhoto != null
+        if (cached === lastSavedFrame || inCooldown || underReview) return
         lastSavedFrame = cached
         lastSavedAtMs = tappedAtMs
         viewModelScope.launch {
@@ -211,13 +225,9 @@ class CaptureViewModel @Inject constructor(
             // The save takes milliseconds, so the screen no longer locks around it. It must
             // still finish if the medtech leaves in those milliseconds: a cancelled save would
             // drop a frame they saw the shutter take.
+            // Success needs nothing here: the saved row is awaiting review, and the store's
+            // re-emission puts it under review.
             withContext(NonCancellable) { captureFieldUseCase(sessionId, cached.jpegBytes) }
-                .onSuccess { outcome ->
-                    // Newer replaces older: the preview always shows the latest tap.
-                    _state.update {
-                        it.copy(capturePreview = CapturedPhoto(outcome.sampleId, cached.jpegBytes))
-                    }
-                }
                 .onFailure { throwable ->
                     // Nothing was saved, so the same frame may be tried again, at once.
                     if (lastSavedFrame === cached) {
@@ -284,14 +294,15 @@ class CaptureViewModel @Inject constructor(
  *   the top app bar / REC badge area for orientation.
  * @property errorMessage transient error surfaced as a toast, then cleared via
  *   [CaptureViewModel.clearErrorMessage].
- * @property flaggedFrames mirror of [FlaggedFrameStore.state].
+ * @property flaggedFrames frames in the active session waiting to be verified: the store's frames
+ *   minus any photo not yet kept.
  * @property isConnectionLost latched true when [NetworkMonitor] reports
  *   `Disconnected`. NOT auto-cleared on reconnect — only [resumeConnection]
  *   success clears it.
  * @property isProbingConnection true while [resumeConnection] is awaiting a
  *   `/health` probe.
- * @property capturePreview the photo the last tap saved, shown as a transient thumbnail.
- * @property viewedPhoto the photo currently open in the photo-only viewer.
+ * @property reviewPhoto the oldest photo in the active session awaiting keep or retake, shown over
+ *   the camera until the medtech answers. Null when nothing is waiting.
  */
 data class CaptureState(
     val activeSessionId: String? = null,
@@ -300,12 +311,11 @@ data class CaptureState(
     val flaggedFrames: List<FlaggedFrame> = emptyList(),
     val isConnectionLost: Boolean = false,
     val isProbingConnection: Boolean = false,
-    val capturePreview: CapturedPhoto? = null,
-    val viewedPhoto: CapturedPhoto? = null,
+    val reviewPhoto: CapturedPhoto? = null,
 )
 
 /**
- * The photo a shutter tap just saved, for the preview thumbnail and the photo viewer.
+ * A photo a shutter tap saved, shown for keep or retake.
  *
  * Equality is by [sampleId] alone, like [FlaggedFrame]: array equality is by reference, so
  * comparing the bytes would make a photo unequal to itself. The id is the row's primary key.

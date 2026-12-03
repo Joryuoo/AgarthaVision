@@ -7,14 +7,19 @@ import com.agarthavision.core.session.SessionManager
 import com.agarthavision.core.session.SessionState
 import com.agarthavision.core.util.ElapsedClock
 import com.agarthavision.data.local.entity.SessionEntity
+import com.agarthavision.domain.inference.InferenceState
 import com.agarthavision.domain.inference.Prediction
 import com.agarthavision.data.repository.FlaggedFrameStore
 import com.agarthavision.domain.model.FlaggedFrame
 import com.agarthavision.domain.usecase.capture.CaptureFieldUseCase
 import com.agarthavision.domain.usecase.capture.CaptureOutcome
+import com.agarthavision.domain.usecase.capture.KeepCapturedFrameUseCase
+import com.agarthavision.domain.usecase.capture.ReleaseAwaitingCapturesUseCase
+import com.agarthavision.domain.usecase.verify.DeleteSummary
 import com.agarthavision.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -62,6 +67,10 @@ class CaptureViewModelTest {
     }
     private val captureFieldUseCase: CaptureFieldUseCase = mock()
     private val deleteQueueItems: com.agarthavision.domain.usecase.verify.DeleteQueueItemsUseCase = mock()
+    private val keepCapturedFrame: KeepCapturedFrameUseCase = mock()
+    private val releaseAwaitingCaptures: ReleaseAwaitingCapturesUseCase = mock<ReleaseAwaitingCapturesUseCase>().also {
+        runBlocking { whenever(it.invoke(org.mockito.kotlin.any())).thenReturn(Result.success(0)) }
+    }
 
     /** Publishes a frame stamped at the current [now]. */
     private fun publishFrame(bytes: ByteArray = ByteArray(4)): ByteArray {
@@ -77,6 +86,8 @@ class CaptureViewModelTest {
         captureFieldUseCase,
         clock,
         deleteQueueItems,
+        keepCapturedFrame,
+        releaseAwaitingCaptures,
     )
 
     private fun makeActiveState(): SessionState.Active {
@@ -94,14 +105,22 @@ class CaptureViewModelTest {
         )
     }
 
-    private fun makeFrame(sampleId: String = "sample-1", capturedAt: Instant = Instant.EPOCH) =
-        FlaggedFrame(
-            sampleId = sampleId,
-            sessionId = "session-1",
-            capturedAt = capturedAt,
-            jpegBytes = ByteArray(4),
-            predictions = listOf(Prediction("Ascaris", 0.9f, 100f, 100f, 50f, 50f)),
-        )
+    private fun makeFrame(
+        sampleId: String = "sample-1",
+        capturedAt: Instant = Instant.EPOCH,
+        inferenceState: InferenceState = InferenceState.READY,
+    ) = FlaggedFrame(
+        sampleId = sampleId,
+        sessionId = "session-1",
+        capturedAt = capturedAt,
+        jpegBytes = ByteArray(4),
+        predictions = listOf(Prediction("Ascaris", 0.9f, 100f, 100f, 50f, 50f)),
+        inferenceState = inferenceState,
+    )
+
+    /** A photo the shutter saved, not yet kept or retaken. */
+    private fun awaiting(sampleId: String, capturedAt: Instant = Instant.EPOCH) =
+        makeFrame(sampleId, capturedAt, InferenceState.AWAITING_REVIEW).copy(predictions = emptyList())
 
     @Test
     fun `Disconnected status latches connection-lost banner`() =
@@ -167,144 +186,195 @@ class CaptureViewModelTest {
             assertEquals(false, vm.state.value.isProbingConnection)
         }
 
-    /** Taps once and returns the state, with the use case answering [sampleId] for [bytes]. */
-    private suspend fun kotlinx.coroutines.test.TestScope.captureOnce(
-        vm: CaptureViewModel,
-        sampleId: String,
-        bytes: ByteArray = publishFrame(),
-    ): ByteArray {
-        whenever(captureFieldUseCase.invoke("session-1", bytes))
-            .thenReturn(Result.success(CaptureOutcome(sampleId)))
-        vm.onCapture()
-        advanceUntilIdle()
-        return bytes
-    }
+    // ── keep or retake (14zcqnu1eg2) ─────────────────────────────────────────────────────────
 
     @Test
-    fun `onCapturePreviewDismissed with a mismatched id is a no-op`() =
+    fun `AC1 a photo awaiting review is put under review and left out of the queue count`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
             advanceUntilIdle()
-            captureOnce(vm, "sample-1")
 
-            vm.onCapturePreviewDismissed("sample-other")
+            framesState.value = listOf(awaiting("sample-new"), makeFrame("sample-done"))
+            advanceUntilIdle()
 
-            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
+            assertEquals("sample-new", vm.state.value.reviewPhoto?.sampleId)
+            assertEquals(listOf("sample-done"), vm.state.value.flaggedFrames.map { it.sampleId })
         }
 
     @Test
-    fun `onCapturePreviewDismissed with the matching id clears the preview`() =
+    fun `AC1 photos awaiting review are shown oldest first`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
             advanceUntilIdle()
-            captureOnce(vm, "sample-1")
 
-            vm.onCapturePreviewDismissed("sample-1")
+            framesState.value = listOf(
+                awaiting("sample-newer", Instant.ofEpochSecond(30)),
+                awaiting("sample-older", Instant.EPOCH),
+            )
+            advanceUntilIdle()
 
-            assertNull(vm.state.value.capturePreview)
+            assertEquals("sample-older", vm.state.value.reviewPhoto?.sampleId)
         }
 
     @Test
-    fun `onCapturePreviewOpened moves the preview to viewedPhoto`() =
+    fun `AC3 onKeep keeps the photo under review`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            whenever(keepCapturedFrame.invoke("sample-1")).thenReturn(Result.success(true))
             val vm = viewModel()
             sessionState.value = makeActiveState()
+            framesState.value = listOf(awaiting("sample-1"))
             advanceUntilIdle()
-            captureOnce(vm, "sample-1")
 
-            vm.onCapturePreviewOpened("sample-1")
+            vm.onKeep()
+            advanceUntilIdle()
 
-            assertNull(vm.state.value.capturePreview)
-            assertEquals("sample-1", vm.state.value.viewedPhoto?.sampleId)
+            verify(keepCapturedFrame).invoke("sample-1")
+            assertNull(vm.state.value.errorMessage)
         }
 
     @Test
-    fun `onCapturePreviewOpened with a mismatched id is a no-op`() =
+    fun `AC3 once the kept photo is queued the screen returns to the camera`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
+            framesState.value = listOf(awaiting("sample-1"))
             advanceUntilIdle()
-            captureOnce(vm, "sample-1")
 
-            vm.onCapturePreviewOpened("sample-other")
+            framesState.value = listOf(makeFrame("sample-1", inferenceState = InferenceState.QUEUED))
+            advanceUntilIdle()
 
-            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
-            assertNull(vm.state.value.viewedPhoto)
+            assertNull(vm.state.value.reviewPhoto)
+            assertEquals(listOf("sample-1"), vm.state.value.flaggedFrames.map { it.sampleId })
         }
 
     @Test
-    fun `onPhotoViewerDismissed clears viewedPhoto`() =
+    fun `a failed keep reports the error and leaves the photo under review`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            whenever(keepCapturedFrame.invoke("sample-1"))
+                .thenReturn(Result.failure(IllegalStateException("db closed")))
             val vm = viewModel()
             sessionState.value = makeActiveState()
+            framesState.value = listOf(awaiting("sample-1"))
             advanceUntilIdle()
-            captureOnce(vm, "sample-1")
-            vm.onCapturePreviewOpened("sample-1")
-            assertNotNull(vm.state.value.viewedPhoto)
 
-            vm.onPhotoViewerDismissed()
+            vm.onKeep()
+            advanceUntilIdle()
 
-            assertNull(vm.state.value.viewedPhoto)
+            assertEquals("db closed", vm.state.value.errorMessage)
+            assertEquals("sample-1", vm.state.value.reviewPhoto?.sampleId)
         }
 
     @Test
-    fun `onPhotoDiscarded deletes the viewed sample and closes the viewer`() =
+    fun `AC2 onRetakeConfirmed deletes the photo under review and never keeps it`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
-            whenever(deleteQueueItems(setOf("sample-1")))
-                .thenReturn(Result.success(com.agarthavision.domain.usecase.verify.DeleteSummary(1, 0)))
+            whenever(deleteQueueItems.invoke(setOf("sample-1"))).thenReturn(Result.success(DeleteSummary(1, 0)))
             val vm = viewModel()
             sessionState.value = makeActiveState()
-            advanceUntilIdle()
-            captureOnce(vm, "sample-1")
-            vm.onCapturePreviewOpened("sample-1")
-
-            vm.onPhotoDiscarded()
+            framesState.value = listOf(awaiting("sample-1"))
             advanceUntilIdle()
 
-            org.mockito.kotlin.verify(deleteQueueItems)(setOf("sample-1"))
-            assertNull(vm.state.value.viewedPhoto)
+            vm.onRetakeConfirmed()
+            advanceUntilIdle()
+
+            verify(deleteQueueItems).invoke(setOf("sample-1"))
+            verify(keepCapturedFrame, never()).invoke(org.mockito.kotlin.any())
+            assertNull(vm.state.value.errorMessage)
         }
 
     @Test
-    fun `onPhotoDiscarded closes the viewer and reports the error on failure`() =
+    fun `a failed retake reports the error and leaves the photo under review`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
-            whenever(deleteQueueItems(setOf("sample-1")))
-                .thenReturn(Result.failure(IllegalStateException("disk full")))
+            whenever(deleteQueueItems.invoke(setOf("sample-1")))
+                .thenReturn(Result.failure(IllegalStateException("io")))
             val vm = viewModel()
             sessionState.value = makeActiveState()
-            advanceUntilIdle()
-            captureOnce(vm, "sample-1")
-            vm.onCapturePreviewOpened("sample-1")
-
-            vm.onPhotoDiscarded()
+            framesState.value = listOf(awaiting("sample-1"))
             advanceUntilIdle()
 
-            assertNull(vm.state.value.viewedPhoto)
-            assertEquals("disk full", vm.state.value.errorMessage)
+            vm.onRetakeConfirmed()
+            advanceUntilIdle()
+
+            assertEquals("io", vm.state.value.errorMessage)
+            assertEquals("sample-1", vm.state.value.reviewPhoto?.sampleId)
         }
 
     @Test
-    fun `a session change clears the preview and the viewed photo`() =
+    fun `keep and retake with nothing under review do nothing`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
             advanceUntilIdle()
-            captureOnce(vm, "sample-1")
-            now += CAPTURE_COOLDOWN_MS
-            captureOnce(vm, "sample-2", publishFrame(byteArrayOf(9, 9, 9, 9)))
-            vm.onCapturePreviewOpened("sample-2")
-            now += CAPTURE_COOLDOWN_MS
-            captureOnce(vm, "sample-3", publishFrame(byteArrayOf(7, 7, 7, 7)))
-            assertNotNull(vm.state.value.capturePreview)
-            assertNotNull(vm.state.value.viewedPhoto)
+
+            vm.onKeep()
+            vm.onRetakeConfirmed()
+            advanceUntilIdle()
+
+            verify(keepCapturedFrame, never()).invoke(org.mockito.kotlin.any())
+            verify(deleteQueueItems, never()).invoke(org.mockito.kotlin.any())
+        }
+
+    @Test
+    fun `AC5 a photo left waiting is shown again by a new view model`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            // The store is Room: what a killed process left awaiting review is still there.
+            sessionState.value = makeActiveState()
+            framesState.value = listOf(awaiting("sample-1"))
+
+            val vm = viewModel()
+            advanceUntilIdle()
+
+            assertEquals("sample-1", vm.state.value.reviewPhoto?.sampleId)
+        }
+
+    @Test
+    fun `AC5 an active session releases photos left waiting in other sessions`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            viewModel()
+            sessionState.value = makeActiveState()
+            advanceUntilIdle()
+
+            verify(releaseAwaitingCaptures).invoke("session-1")
+        }
+
+    @Test
+    fun `AC5 no session releases nothing`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            viewModel()
+            advanceUntilIdle()
+
+            verify(releaseAwaitingCaptures, never()).invoke(org.mockito.kotlin.any())
+        }
+
+    @Test
+    fun `a session change clears the photo under review`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            framesState.value = listOf(awaiting("sample-1"))
+            advanceUntilIdle()
+            assertNotNull(vm.state.value.reviewPhoto)
 
             sessionState.value = SessionState.Idle
             advanceUntilIdle()
 
-            assertNull(vm.state.value.capturePreview)
-            assertNull(vm.state.value.viewedPhoto)
+            assertNull(vm.state.value.reviewPhoto)
+        }
+
+    @Test
+    fun `AC6 onCapture is refused while a photo is under review`() =
+        runTest(mainDispatcherRule.testDispatcher.scheduler) {
+            val vm = viewModel()
+            sessionState.value = makeActiveState()
+            framesState.value = listOf(awaiting("sample-1"))
+            advanceUntilIdle()
+            publishFrame()
+
+            vm.onCapture()
+            advanceUntilIdle()
+
+            verify(captureFieldUseCase, never()).invoke(org.mockito.kotlin.any(), org.mockito.kotlin.any())
         }
 
     @Test
@@ -349,8 +419,6 @@ class CaptureViewModelTest {
 
             verify(captureFieldUseCase).invoke("session-1", bytes)
             assertNull(vm.state.value.errorMessage)
-            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
-            assertTrue(bytes.contentEquals(vm.state.value.capturePreview?.jpegBytes))
         }
 
     /**
@@ -398,45 +466,6 @@ class CaptureViewModelTest {
 
             verify(captureFieldUseCase).invoke("session-1", bytes)
             assertNull(vm.state.value.errorMessage)
-        }
-
-    /**
-     * Every successful tap is confirmed, and the preview carries the row that tap wrote and
-     * the exact bytes that were saved.
-     */
-    @Test
-    fun `onCapture sets a preview carrying the row it wrote`() =
-        runTest(mainDispatcherRule.testDispatcher.scheduler) {
-            val vm = viewModel()
-            sessionState.value = makeActiveState()
-            val bytes = publishFrame()
-            advanceUntilIdle()
-
-            captureOnce(vm, "sample-7", bytes)
-
-            val preview = vm.state.value.capturePreview
-            assertEquals("sample-7", preview?.sampleId)
-            assertTrue(bytes.contentEquals(preview?.jpegBytes))
-        }
-
-    /**
-     * Capture no longer waits on a model, so nothing holds the shutter between taps
-     * (14zcqntj6nz). Two taps a cooldown apart are two saved frames; the newer preview replaces
-     * the older.
-     */
-    @Test
-    fun `a newer capture replaces the preview`() =
-        runTest(mainDispatcherRule.testDispatcher.scheduler) {
-            val vm = viewModel()
-            sessionState.value = makeActiveState()
-            advanceUntilIdle()
-
-            captureOnce(vm, "sample-1")
-            assertEquals("sample-1", vm.state.value.capturePreview?.sampleId)
-            now += CAPTURE_COOLDOWN_MS
-            captureOnce(vm, "sample-2", publishFrame(byteArrayOf(1, 2, 3, 4)))
-
-            assertEquals("sample-2", vm.state.value.capturePreview?.sampleId)
         }
 
     /**
@@ -506,11 +535,11 @@ class CaptureViewModelTest {
         }
 
     /**
-     * The queue is a live Room query and its head moves without anyone tapping anything.
-     * Nobody tapped the shutter here, so no preview may appear.
+     * The queue is a live Room query and its head moves without anyone tapping anything. Only
+     * a photo awaiting review is ever put under review, never a reshuffled queue head.
      */
     @Test
-    fun `a queue that reshuffles on its own shows no preview`() =
+    fun `a queue that reshuffles on its own puts nothing under review`() =
         runTest(mainDispatcherRule.testDispatcher.scheduler) {
             val vm = viewModel()
             sessionState.value = makeActiveState()
@@ -523,7 +552,7 @@ class CaptureViewModelTest {
             framesState.value = listOf(older)
             advanceUntilIdle()
 
-            assertNull(vm.state.value.capturePreview)
+            assertNull(vm.state.value.reviewPhoto)
         }
 
     private companion object {

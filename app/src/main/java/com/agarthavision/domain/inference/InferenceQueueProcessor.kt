@@ -14,8 +14,9 @@ import kotlin.time.TimeSource
  * The inference queue's single consumer: one frame at a time, oldest first, cloud first with
  * the on-device model as the fallback.
  *
- * Capture saves a sample as [InferenceState.QUEUED] and returns at once. This is what gives
- * that sample its model output afterwards. For each frame:
+ * A sample reaches [InferenceState.QUEUED] when the medtech keeps the photo on the capture
+ * screen (14zcqnu1eg2); a photo still [InferenceState.AWAITING_REVIEW] is never listed. This is
+ * what gives a kept sample its model output afterwards. For each frame:
  * 1. **Claim** it, moving it to [InferenceState.IN_INFERENCE]. A frame cancelled or deleted
  *    since it was listed fails the claim and is skipped.
  * 2. **Cloud**, unless the [circuitBreaker] is open. Any failure at all, a `503` included, is

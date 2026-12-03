@@ -71,6 +71,25 @@ class InferenceQueueProcessorTest {
         assertEquals(2, summary.completed)
     }
 
+    @Test
+    fun `AC1 a frame awaiting review is never sent to either engine until it is kept`() = runTest {
+        repository.add("waiting", capturedAt = 100, state = InferenceState.AWAITING_REVIEW)
+        cloud.failEverything = true
+
+        processor().drain()
+
+        assertTrue("the cloud is never asked", cloud.calls.isEmpty())
+        assertTrue("the device is never asked", device.calls.isEmpty())
+        assertEquals(InferenceState.AWAITING_REVIEW, repository.stateOf("waiting"))
+
+        cloud.failEverything = false
+        repository.keep("waiting")
+        processor().drain()
+
+        assertEquals(listOf("waiting"), cloud.calls)
+        assertEquals(InferenceState.READY, repository.stateOf("waiting"))
+    }
+
     // ── cloud first, device fallback ─────────────────────────────────────────────────────────
 
     @Test

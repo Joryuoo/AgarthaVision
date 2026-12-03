@@ -11,6 +11,25 @@ Verify any entry with `git log --oneline --reverse`.
 
 ---
 
+## feature/capture-keep-or-retake — keep or retake each photo before inference · 2026-12-03
+
+### Let the medtech keep or retake each photo before it goes to inference · `14zcqnu1eg2`
+
+- **Check every photo.** After each capture the photo covers the camera with Keep and Retake
+  (`ui/capture/CaptureReviewOverlay.kt`), with pinch zoom to judge focus. No timeout: it stays
+  until one is tapped. Replaces the 4-second thumbnail and photo viewer from #172.
+- **Only kept photos reach a model.** Capture now saves `inference_state = 'awaiting_review'`,
+  which the inference queue skips. Keep moves it to `queued` and wakes the queue
+  (`KeepCapturedFrameUseCase`); Retake deletes it after a confirm, so it is never inferred or
+  synced.
+- **Nothing is lost.** The photo under review is read from Room, so one left waiting by a killed
+  process comes back. Photos left waiting in another session are queued as kept
+  (`ReleaseAwaitingCapturesUseCase`). A waiting frame shows a "Not kept yet" queue badge.
+- **No migration.** `inference_state` is plain text in Room and local only; Supabase is
+  untouched.
+
+---
+
 ## ux/clearer-unanswered-detection-card — Clearer unanswered detection card · 2026-12-03
 
 ### Make the unanswered detection card clearer: state label, wording and answer options · `14zcqntz9jj`
