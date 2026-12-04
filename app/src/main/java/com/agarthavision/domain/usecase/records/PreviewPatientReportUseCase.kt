@@ -2,7 +2,6 @@ package com.agarthavision.domain.usecase.records
 
 import com.agarthavision.data.local.dao.SampleSpeciesFindingDao
 import com.agarthavision.data.local.entity.SampleSpeciesFindingEntity
-import com.agarthavision.domain.model.LocalIdentity
 import com.agarthavision.domain.model.PatientReportScope
 import com.agarthavision.domain.model.PatientReportSessionRow
 import com.agarthavision.domain.model.ReportConfig
@@ -174,11 +173,5 @@ class PreviewPatientReportUseCase @Inject constructor(
             includedSessions = includedSessions,
             verifiedSamples = verifiedSamples,
         )
-    }
-
-    private fun resolveGeneratedByName(userId: String, identity: LocalIdentity?): String {
-        return identity?.displayName?.takeIf { it.isNotBlank() }
-            ?: identity?.email?.takeIf { it.isNotBlank() }
-            ?: userId
     }
 }

@@ -147,6 +147,34 @@ class GenerateSessionReportUseCaseTest {
     }
 
     @Test
+    fun `falls back to email when identity has no name or holds pending profile placeholder`() = runTest {
+        val renderer = FakeReportPdfRenderer()
+        val useCaseDefaultIdentity = standardUseCase(
+            reportRepository = FakeReportRepository(),
+            reportFileStore = FakeReportFileStore(),
+            renderer = renderer,
+            identity = LocalIdentity(userId = "user-1", email = "medtech@example.com"),
+        )
+
+        useCaseDefaultIdentity("session-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedByName)
+
+        val useCasePlaceholder = standardUseCase(
+            reportRepository = FakeReportRepository(),
+            reportFileStore = FakeReportFileStore(),
+            renderer = renderer,
+            identity = LocalIdentity(
+                userId = "user-1",
+                email = "medtech@example.com",
+                displayName = LocalIdentity.PENDING_PROFILE_PLACEHOLDER,
+            ),
+        )
+
+        useCasePlaceholder("session-1")
+        assertEquals("medtech@example.com", renderer.lastDocument!!.header.generatedByName)
+    }
+
+    @Test
     fun `an unknown psgc code prints the raw code`() = runTest {
         val reportRepository = FakeReportRepository()
         val reportFileStore = FakeReportFileStore()
@@ -347,6 +375,25 @@ class GenerateSessionReportUseCaseTest {
         assertTrue(resultExclude.isSuccess)
         assertEquals("Excluded", resultExclude.getOrThrow().patientName)
         assertEquals("Excluded", renderer.lastDocument!!.header.patientName)
+    }
+
+    @Test
+    fun `CIT logo defaults off and follows each generated session report configuration`() = runTest {
+        val renderer = FakeReportPdfRenderer()
+        val useCase = standardUseCase(
+            reportRepository = FakeReportRepository(),
+            reportFileStore = FakeReportFileStore(),
+            renderer = renderer,
+        )
+
+        useCase("session-1").getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = true)).getOrThrow()
+        assertEquals(true, renderer.lastDocument!!.header.includeCitLogo)
+
+        useCase("session-1", config = ReportConfig(includeCitLogo = false)).getOrThrow()
+        assertEquals(false, renderer.lastDocument!!.header.includeCitLogo)
     }
 
     @Test

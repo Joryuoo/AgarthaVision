@@ -79,6 +79,7 @@ const val RECOMMENDED_MIN_SAMPLES = 10
 object ReportSheetTestTags {
     const val SHEET = "report_sheet"
     const val INCLUDE_IMAGES_SWITCH = "report_option_include_images_switch"
+    const val INCLUDE_CIT_LOGO_SWITCH = "report_option_include_cit_logo_switch"
     const val PATIENT_NAME_SHOW = "report_option_name_show"
     const val PATIENT_NAME_CENSOR = "report_option_name_censor"
     const val PATIENT_NAME_EXCLUDE = "report_option_name_exclude"
@@ -156,6 +157,8 @@ fun ReportDiscardConfirmDialog(
 fun ReportOptionsSection(
     includeImages: Boolean,
     onIncludeImagesChange: (Boolean) -> Unit,
+    includeCitLogo: Boolean,
+    onIncludeCitLogoChange: (Boolean) -> Unit,
     patientNameOption: PatientNameOption,
     onPatientNameOptionChange: (PatientNameOption) -> Unit,
     patientNamePreview: String,
@@ -210,6 +213,34 @@ fun ReportOptionsSection(
                     uncheckedBorderColor = colors.borderStrong,
                 ),
                 modifier = Modifier.testTag(ReportSheetTestTags.INCLUDE_IMAGES_SWITCH),
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.report_option_include_cit_logo),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+            )
+            Switch(
+                checked = includeCitLogo,
+                onCheckedChange = onIncludeCitLogoChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = colors.onBrandFill,
+                    checkedTrackColor = colors.brandFill,
+                    checkedBorderColor = colors.brandFill,
+                    uncheckedThumbColor = colors.textSecondary,
+                    uncheckedTrackColor = colors.surfaceVariant,
+                    uncheckedBorderColor = colors.borderStrong,
+                ),
+                modifier = Modifier.testTag(ReportSheetTestTags.INCLUDE_CIT_LOGO_SWITCH),
             )
         }
 

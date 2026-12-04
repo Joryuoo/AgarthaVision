@@ -54,6 +54,14 @@ class ChangePasswordContentTest {
         show(ChangePasswordUiState(isChanged = true))
 
         composeRule.onNodeWithTag(CHANGE_PASSWORD_DONE_TAG).assertIsDisplayed()
-        composeRule.onNodeWithText("Password changed").assertIsDisplayed()
+        composeRule.onNodeWithText("Password updated").assertIsDisplayed()
+        composeRule.onNodeWithText("Your password was changed").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the header shows the signed-in email`() {
+        show(ChangePasswordUiState(email = "medtech@agartha.ph"))
+
+        composeRule.onNodeWithText("medtech@agartha.ph").assertIsDisplayed()
     }
 }

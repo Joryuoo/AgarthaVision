@@ -13,6 +13,7 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -38,6 +39,75 @@ class PdfChromeTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+    }
+
+    @Test
+    fun `optional CIT logo is visible beside the existing letterhead branding`() {
+        val withoutLogo = Bitmap.createBitmap(PdfChrome.PAGE_WIDTH, 120, Bitmap.Config.ARGB_8888)
+        val withLogo = Bitmap.createBitmap(PdfChrome.PAGE_WIDTH, 120, Bitmap.Config.ARGB_8888)
+        val withoutCanvas = Canvas(withoutLogo).apply { drawColor(Color.WHITE) }
+        val withCanvas = Canvas(withLogo).apply { drawColor(Color.WHITE) }
+
+        try {
+            val baselineBottom = PdfChrome.drawLetterhead(context, withoutCanvas, "Clinic")
+            val enabledBottom = PdfChrome.drawLetterhead(context, withCanvas, "Clinic", includeCitLogo = true)
+
+            val margin = PdfChrome.MARGIN.toInt()
+            val logoHeight = PdfChrome.LOGO_SIZE.toInt()
+            val brandWidth = PdfChrome.PAGE_WIDTH / 2 - margin
+            val brandWithoutLogo = IntArray(brandWidth * logoHeight)
+            val brandWithLogo = IntArray(brandWidth * logoHeight)
+            withoutLogo.getPixels(brandWithoutLogo, 0, brandWidth, margin, margin, brandWidth, logoHeight)
+            withLogo.getPixels(brandWithLogo, 0, brandWidth, margin, margin, brandWidth, logoHeight)
+            val rightSideX = PdfChrome.PAGE_WIDTH * 2 / 3
+            val rightSideWidth = PdfChrome.PAGE_WIDTH - margin - rightSideX
+            val rightSideWithoutLogo = IntArray(rightSideWidth * logoHeight)
+            val rightSideWithLogo = IntArray(rightSideWidth * logoHeight)
+            withoutLogo.getPixels(
+                rightSideWithoutLogo, 0, rightSideWidth, rightSideX, margin, rightSideWidth, logoHeight,
+            )
+            withLogo.getPixels(rightSideWithLogo, 0, rightSideWidth, rightSideX, margin, rightSideWidth, logoHeight)
+
+            assertEquals(baselineBottom, enabledBottom, 0.01f)
+            assertTrue(
+                "The app's existing letterhead branding stays visible",
+                brandWithoutLogo.contentEquals(brandWithLogo),
+            )
+            assertFalse(
+                "Enabling CIT branding draws the bundled logo",
+                rightSideWithoutLogo.contentEquals(rightSideWithLogo),
+            )
+        } finally {
+            withoutLogo.recycle()
+            withLogo.recycle()
+        }
+    }
+
+    @Test
+    fun `long organization letterhead text fits beside the optional CIT logo`() {
+        val canvas = mock<Canvas>()
+
+        PdfChrome.drawLetterhead(
+            context = context,
+            canvas = canvas,
+            organizationName = "Regional Clinical Microscopy and Public Health Diagnostic " +
+                "Laboratory of Central Visayas",
+            includeCitLogo = true,
+        )
+
+        val destinations = argumentCaptor<RectF>()
+        verify(canvas, atLeastOnce()).drawBitmap(any<Bitmap>(), anyOrNull(), destinations.capture(), anyOrNull())
+        val citLogoBounds = destinations.allValues.maxBy { it.left }
+        assertTrue(citLogoBounds.right <= PdfChrome.PAGE_WIDTH - PdfChrome.MARGIN)
+
+        val texts = argumentCaptor<String>()
+        val textXs = argumentCaptor<Float>()
+        val paints = argumentCaptor<Paint>()
+        verify(canvas, atLeastOnce()).drawText(texts.capture(), textXs.capture(), any(), paints.capture())
+        for (index in texts.allValues.indices) {
+            val textRight = textXs.allValues[index] + paints.allValues[index].measureText(texts.allValues[index])
+            assertTrue("Letterhead text fits before the CIT logo", textRight < citLogoBounds.left)
+        }
     }
 
     @Test

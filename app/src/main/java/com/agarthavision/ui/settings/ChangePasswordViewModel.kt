@@ -6,6 +6,7 @@ import com.agarthavision.core.connectivity.ConnectivityObserver
 import com.agarthavision.domain.model.HumanCheckConfig
 import com.agarthavision.domain.model.PasswordChangeResult
 import com.agarthavision.domain.usecase.auth.ChangePasswordUseCase
+import com.agarthavision.domain.usecase.auth.ObserveLocalIdentityUseCase
 import com.agarthavision.ui.components.HumanCheckUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,7 +37,13 @@ data class ChangePasswordUiState(
     val isChanged: Boolean = false,
     /** Checking the current password is a sign-in, so it passes the human check (14zcqntnqxf). */
     val humanCheck: HumanCheckUiState = HumanCheckUiState(),
+    /** The signed-in medtech's email, shown under the title. Null until known or when signed out. */
+    val email: String? = null,
 ) {
+    /** Live advice for the new-password field; never gates [canSubmit]. */
+    val strength: PasswordStrength
+        get() = passwordStrength(newPassword, currentPassword)
+
     /** Online only (14zcqntjph9): the button stays disabled offline and the screen says why. */
     val canSubmit: Boolean
         get() = !isSubmitting && !isOffline && !isChanged && humanCheck.isSatisfied
@@ -54,6 +61,7 @@ data class ChangePasswordUiState(
 class ChangePasswordViewModel @Inject constructor(
     private val changePasswordUseCase: ChangePasswordUseCase,
     private val connectivityObserver: ConnectivityObserver,
+    observeLocalIdentityUseCase: ObserveLocalIdentityUseCase,
     humanCheckConfig: HumanCheckConfig,
 ) : ViewModel() {
 
@@ -66,6 +74,11 @@ class ChangePasswordViewModel @Inject constructor(
     val state: StateFlow<ChangePasswordUiState> = _state.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            observeLocalIdentityUseCase().collect { identity ->
+                _state.update { it.copy(email = identity?.email) }
+            }
+        }
         viewModelScope.launch {
             connectivityObserver.isOnline.collect { online ->
                 _state.update { it.copy(isOffline = !online) }
@@ -150,7 +163,7 @@ class ChangePasswordViewModel @Inject constructor(
         when (result) {
             // The passwords are dropped from memory the moment they are no longer needed.
             PasswordChangeResult.Changed ->
-                ChangePasswordUiState(isOffline = isOffline, isChanged = true, humanCheck = humanCheck)
+                ChangePasswordUiState(isOffline = isOffline, isChanged = true, humanCheck = humanCheck, email = email)
             PasswordChangeResult.WrongCurrentPassword -> copy(currentError = PasswordFieldError.WRONG_CURRENT)
             is PasswordChangeResult.WeakPassword ->
                 copy(newError = PasswordFieldError.WEAK, weakPasswordDetail = result.detail)

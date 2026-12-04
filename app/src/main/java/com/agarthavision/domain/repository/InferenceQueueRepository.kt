@@ -29,6 +29,23 @@ interface InferenceQueueRepository {
      */
     suspend fun requeueInterrupted()
 
+    /**
+     * Moves [sampleId] from [InferenceState.AWAITING_REVIEW] to [InferenceState.QUEUED]: the
+     * medtech kept the photo (14zcqnu1eg2).
+     *
+     * @return false when the frame was no longer awaiting review (already kept, retaken or gone)
+     *   and nothing was written.
+     */
+    suspend fun keep(sampleId: String): Boolean
+
+    /**
+     * Queues every frame of [userId] still awaiting review outside [sessionId], so a photo left
+     * waiting in another session is kept rather than stranded.
+     *
+     * @return how many frames were released.
+     */
+    suspend fun releaseAwaitingReview(sessionId: String, userId: String?): Int
+
     /** Every [InferenceState.QUEUED] frame, oldest capture first. */
     suspend fun queuedSampleIds(): List<String>
 

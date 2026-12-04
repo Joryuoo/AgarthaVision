@@ -18,14 +18,10 @@ class LocalIdentityCache @Inject constructor(
 ) {
     fun observeIdentity(): Flow<LocalIdentity?> = dataStore.data.map { preferences ->
         val userId = preferences[USER_ID] ?: return@map null
-        val displayName = preferences[DISPLAY_NAME]
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-            ?: LocalIdentity.PENDING_PROFILE_PLACEHOLDER
         LocalIdentity(
             userId = userId,
             email = preferences[EMAIL].orEmpty(),
-            displayName = displayName,
+            displayName = LocalIdentity.normalizeDisplayName(preferences[DISPLAY_NAME]),
             laboratory = preferences[LABORATORY_NAME]?.let { name ->
                 LaboratoryBranding(name, preferences[LABORATORY_LOGO])
             },
@@ -37,15 +33,33 @@ class LocalIdentityCache @Inject constructor(
     suspend fun saveIdentity(userId: String, email: String, displayName: String?) {
         dataStore.edit { preferences ->
             if (preferences[USER_ID] != userId) {
+                preferences.remove(DISPLAY_NAME)
                 preferences.remove(LABORATORY_NAME)
                 preferences.remove(LABORATORY_LOGO)
             }
             preferences[USER_ID] = userId
             preferences[EMAIL] = email
-            if (displayName.isNullOrBlank()) {
+            val normalized = LocalIdentity.normalizeDisplayName(displayName)
+            if (normalized != null) {
+                preferences[DISPLAY_NAME] = normalized
+            } else if (LocalIdentity.normalizeDisplayName(preferences[DISPLAY_NAME]) == null) {
+                preferences.remove(DISPLAY_NAME)
+            }
+        }
+    }
+
+    suspend fun saveDisplayName(
+        userId: String,
+        displayName: String?,
+        stillSignedIn: () -> Boolean,
+    ) {
+        dataStore.edit { preferences ->
+            if (preferences[USER_ID] != userId || !stillSignedIn()) return@edit
+            val normalized = LocalIdentity.normalizeDisplayName(displayName)
+            if (normalized == null) {
                 preferences.remove(DISPLAY_NAME)
             } else {
-                preferences[DISPLAY_NAME] = displayName
+                preferences[DISPLAY_NAME] = normalized
             }
         }
     }

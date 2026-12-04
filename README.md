@@ -28,8 +28,8 @@ The project is a decision-support and preprocessing tool. It does not replace qu
 
 The production release APK for Android devices (Android 8.0 / API 26+) is deployed and available via GitHub Releases:
 
-- **Latest Release:** [v0.1.0-mvp](https://github.com/Joryuoo/AgarthaVision/releases/tag/v0.1.0-mvp)
-- **Direct Download:** [`AgarthaVision-v0.1.0-mvp.apk`](https://github.com/Joryuoo/AgarthaVision/releases/download/v0.1.0-mvp/AgarthaVision-v0.1.0-mvp.apk)
+- **Latest Release:** [v0.1.3-mvp](https://github.com/Joryuoo/AgarthaVision/releases/tag/v0.1.3-mvp)
+- **Direct Download:** [`AgarthaVision-v0.1.3-mvp.apk`](https://github.com/Joryuoo/AgarthaVision/releases/download/v0.1.3-mvp/AgarthaVision-v0.1.3-mvp.apk)
 - **Web Administration Console:** [https://agarthan-admin.vercel.app](https://agarthan-admin.vercel.app)
 
 ## Features
@@ -48,7 +48,7 @@ Phase 2 work — owned capture/inference hardware and a fuller self-hosted backe
 
 | Part | Where | Platform |
 | --- | --- | --- |
-| Mobile app (Android 8.0 or newer) | [Release v0.1.0-mvp](https://github.com/Joryuoo/AgarthaVision/releases/tag/v0.1.0-mvp): download `AgarthaVision-v0.1.0-mvp.apk` under Assets | GitHub Releases (signed APK) |
+| Mobile app (Android 8.0 or newer) | [Release v0.1.3-mvp](https://github.com/Joryuoo/AgarthaVision/releases/tag/v0.1.3-mvp): download `AgarthaVision-v0.1.3-mvp.apk` under Assets | GitHub Releases (signed APK) |
 | Admin console (web) | <https://agarthan-admin.vercel.app> ([repository](https://github.com/kazuretsu/AgarthaVision-Admin)) | Vercel |
 | Backend | Not opened directly: the app and the console sign in and store data through it | Supabase (Auth, Postgres, Storage) |
 

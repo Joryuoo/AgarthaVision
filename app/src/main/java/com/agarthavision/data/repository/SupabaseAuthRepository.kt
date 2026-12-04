@@ -2,6 +2,7 @@ package com.agarthavision.data.repository
 
 import com.agarthavision.core.util.Logger
 import com.agarthavision.data.supabase.LaboratoryBrandingRemoteDataSource
+import com.agarthavision.data.supabase.ProfileRemoteDataSource
 import com.agarthavision.domain.model.HumanCheckRejectedException
 import com.agarthavision.domain.model.LaboratoryAccessInactiveException
 import com.agarthavision.domain.model.LocalIdentity
@@ -14,10 +15,12 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.exceptions.HttpRequestException
 import io.github.jan.supabase.exceptions.RestException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import javax.inject.Inject
@@ -34,6 +37,7 @@ class SupabaseAuthRepository @Inject constructor(
     private val identityCache: LocalIdentityCache,
     private val sessionLock: AuthSessionLock,
     private val brandingRemote: LaboratoryBrandingRemoteDataSource,
+    private val profileRemote: ProfileRemoteDataSource,
 ) : AuthRepository {
 
     private val supabase: SupabaseClient get() = supabaseProvider.get()
@@ -65,11 +69,13 @@ class SupabaseAuthRepository @Inject constructor(
             throw error
         }
         val user = supabase.auth.currentUserOrNull() ?: return
-        val displayName = user.userMetadata?.get("full_name")?.jsonPrimitive?.contentOrNull
+        val displayName = LocalIdentity.normalizeDisplayName(
+            (user.userMetadata?.get("full_name") as? JsonPrimitive)?.contentOrNull,
+        )
         identityCache.saveIdentity(user.id, email, displayName)
-        // Give the medtech a chance to leave the clinic with branding already on the device.
-        // The normal sync pass can retry without holding up sign-in on a slow connection.
-        withTimeoutOrNull(SIGN_IN_BRANDING_TIMEOUT_MILLIS) { refreshLaboratoryBranding() }
+        // Give the medtech a chance to leave the clinic with their real profile name and
+        // branding already on the device. The normal sync pass retries without holding up sign-in.
+        withTimeoutOrNull(SIGN_IN_METADATA_TIMEOUT_MILLIS) { refreshProfileAndBranding() }
     }
 
     override suspend fun getCurrentUserId(): String? = supabase.auth.currentUserOrNull()?.id
@@ -123,31 +129,59 @@ class SupabaseAuthRepository @Inject constructor(
         runCatching { supabase.auth.signOut() }
     }
 
-    /** Updates the offline snapshot after sign-in and during online sync. */
-    internal suspend fun refreshLaboratoryBranding() {
-        runCatching {
+    /** Updates the offline profile name and laboratory branding after sign-in and during online sync. */
+    override suspend fun refreshProfileAndBranding() {
+        refreshSnapshot("Profile and branding") {
             sessionLock.withLock {
                 supabase.auth.awaitInitialization()
                 val session = supabase.auth.currentSessionOrNull() ?: return@withLock
                 val userId = session.user?.id ?: return@withLock
                 if (identityCache.currentUserId() != userId) return@withLock
 
-                val branding = brandingRemote.fetch()
-                identityCache.saveLaboratory(userId, branding) {
-                    supabase.auth.currentSessionOrNull()?.accessToken == session.accessToken
+                val metadataName =
+                    (session.user?.userMetadata?.get("full_name") as? JsonPrimitive)?.contentOrNull
+                val stillSameSession = { supabase.auth.currentSessionOrNull()?.accessToken == session.accessToken }
+                coroutineScope {
+                    launch {
+                        refreshSnapshot("Profile name") {
+                            val profileName = profileRemote.fetchOwnFullName(userId)
+                            val resolvedName = resolveCachedDisplayName(profileName, metadataName)
+                            identityCache.saveDisplayName(userId, resolvedName, stillSameSession)
+                        }
+                    }
+                    launch {
+                        refreshSnapshot("Laboratory branding") {
+                            val branding = brandingRemote.fetch()
+                            identityCache.saveLaboratory(userId, branding, stillSameSession)
+                        }
+                    }
                 }
             }
-        }.onFailure { error ->
-            if (error is CancellationException) throw error
-            Logger.w(TAG, "Laboratory branding refresh failed (${error.javaClass.simpleName})")
         }
     }
 
     private companion object {
-        const val TAG = "SupabaseAuthRepository"
-        const val SIGN_IN_BRANDING_TIMEOUT_MILLIS = 2_500L
+        const val SIGN_IN_METADATA_TIMEOUT_MILLIS = 2_500L
     }
 }
+
+private suspend inline fun refreshSnapshot(label: String, block: () -> Unit) {
+    runCatching { block() }.onFailure { error ->
+        if (error is CancellationException) throw error
+        Logger.w(AUTH_REPO_TAG, "$label refresh failed (${error.javaClass.simpleName})")
+    }
+}
+
+private const val AUTH_REPO_TAG = "SupabaseAuthRepository"
+
+/**
+ * Chooses the cached display name for the signed-in medtech: `profiles.full_name` is
+ * authoritative (console-invited medtechs have no auth user_metadata), falling back to
+ * auth `user_metadata.full_name`, and never returning [LocalIdentity.PENDING_PROFILE_PLACEHOLDER].
+ */
+internal fun resolveCachedDisplayName(profileFullName: String?, metadataFullName: String?): String? =
+    LocalIdentity.normalizeDisplayName(profileFullName)
+        ?: LocalIdentity.normalizeDisplayName(metadataFullName)
 
 /**
  * Maps a failed check of the current password to what the medtech can act on (14zcqntjph9).

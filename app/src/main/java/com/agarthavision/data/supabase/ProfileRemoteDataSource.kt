@@ -10,22 +10,33 @@ import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
 /**
- * Reads colleagues' names from Supabase `profiles`.
+ * Reads `profiles` from Supabase: colleagues' names (`fetchColleagues`) and the signed-in
+ * medtech's own name (`fetchOwnFullName`).
  *
  * A colleague is someone who authored a session or report on a patient the signed-in user is
  * assigned to, the rule `profiles_select_colleague` (`supabase/migrations/0008_colleague_names.sql`)
  * gives a medtech. The pull works out those ids from the rows on the device and asks for them
  * by id, because the same table also hands an org admin every profile in their laboratory and a
- * super admin every profile (14zcqntjt3p). The caller's own name comes from the signed-in
- * session, not from here.
+ * super admin every profile (14zcqntjt3p). The caller's own row is allowed by
+ * `profiles_select_own` (`auth.uid() = id`).
  *
- * Only `id` and `full_name` are selected. Role is never read from a colleague's row, and the
+ * Only `id` and `full_name` are selected. Role is never read from a profile row, and the
  * app reads no role or organization from `user_metadata` either.
  */
 class ProfileRemoteDataSource @Inject constructor(
     private val supabaseProvider: dagger.Lazy<SupabaseClient>,
 ) {
     private val supabase: SupabaseClient get() = supabaseProvider.get()
+
+    /**
+     * Reads the signed-in medtech's own `full_name` from `profiles` (allowed by
+     * `profiles_select_own`: `auth.uid() = id`). Returns null when the row is absent,
+     * blank, or still holds [LocalIdentity.PENDING_PROFILE_PLACEHOLDER].
+     */
+    suspend fun fetchOwnFullName(userId: String): String? =
+        supabase.postgrest[PROFILES_TABLE].select(Columns.list("id", "full_name")) {
+            filter { eq("id", userId) }
+        }.decodeList<ColleagueRow>().singleOrNull().let(::normalizeOwnProfileName)
 
     /** Callers chunk the ids and must guard against an empty list. */
     suspend fun fetchColleagues(colleagueIds: List<String>): List<ColleagueEntity> =
@@ -49,3 +60,6 @@ class ProfileRemoteDataSource @Inject constructor(
         const val PROFILES_TABLE = "profiles"
     }
 }
+
+internal fun normalizeOwnProfileName(row: ProfileRemoteDataSource.ColleagueRow?): String? =
+    LocalIdentity.normalizeDisplayName(row?.fullName)

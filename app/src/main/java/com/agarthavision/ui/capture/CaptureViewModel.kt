@@ -9,15 +9,15 @@ import com.agarthavision.core.session.SessionManager
 import com.agarthavision.core.session.SessionState
 import com.agarthavision.core.util.ElapsedClock
 import com.agarthavision.data.repository.FlaggedFrameStore
+import com.agarthavision.domain.inference.InferenceState
 import com.agarthavision.domain.model.FlaggedFrame
 import com.agarthavision.domain.usecase.capture.CaptureFieldUseCase
-import com.agarthavision.domain.usecase.capture.CaptureOutcome
+import com.agarthavision.domain.usecase.capture.KeepCapturedFrameUseCase
+import com.agarthavision.domain.usecase.capture.ReleaseAwaitingCapturesUseCase
+import com.agarthavision.domain.usecase.verify.DeleteQueueItemsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.NonCancellable
@@ -32,8 +32,8 @@ import javax.inject.Inject
  * Start/Stop control any more; the picker creates sessions, and only [endSession]
  * closes one. Capture is medtech-triggered (Track 2.13): there is no auto-timer or
  * inference pause/resume sub-state any more — [onCapture] snapshots the cached frame
- * and saves it, queued for the background inference queue. Nothing on this screen waits on
- * a model, so there is no busy state (14zcqntj6nz).
+ * and saves it, awaiting review. Nothing on this screen waits on a model, so there is no busy
+ * state (14zcqntj6nz).
  *
  * **Upstream collectors** (wired in `init`):
  * - [sessionManager].state → updates the active-session mirror in [CaptureState].
@@ -42,14 +42,19 @@ import javax.inject.Inject
  *   The latch is cleared **only** by a successful [resumeConnection] probe (per
  *   CONTEXT.md).
  *
- * **Verification entry points:** [onCapturedFrameToastTap] (single-frame, from the
- * capture confirmation) opens the verification sheet directly. The queue lives on
- * its own route (`VerificationQueueScreen` + `VerificationQueueViewModel`); Capture
+ * **Keep or retake (14zcqnu1eg2):** every saved tap is a frame awaiting review, and
+ * [CaptureState.reviewPhoto] is the oldest one in the active session. The screen shows it over
+ * the camera with Keep ([onKeep]: to the inference queue) and Retake ([onRetakeConfirmed]:
+ * deleted, never inferred). The photo is read from the store rather than held here, so one
+ * left waiting by a killed process is shown again when the screen comes back. One left waiting
+ * in another session is released to the queue ([ReleaseAwaitingCapturesUseCase]). The queue
+ * lives on its own route (`VerificationQueueScreen` + `VerificationQueueViewModel`); Capture
  * navigates there via a callback.
  *
  * See CONTEXT.md.
  */
 @HiltViewModel
+@Suppress("LongParameterList") // Hilt-injected collaborators; each is a distinct dependency.
 class CaptureViewModel @Inject constructor(
     private val sessionManager: SessionManager,
     private val flaggedFrameStore: FlaggedFrameStore,
@@ -57,30 +62,19 @@ class CaptureViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val captureFieldUseCase: CaptureFieldUseCase,
     private val clock: ElapsedClock,
+    private val deleteQueueItems: DeleteQueueItemsUseCase,
+    private val keepCapturedFrame: KeepCapturedFrameUseCase,
+    private val releaseAwaitingCaptures: ReleaseAwaitingCapturesUseCase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CaptureState())
     val state: StateFlow<CaptureState> = _state.asStateFlow()
-
-    private val _events = MutableSharedFlow<CaptureEvent>(extraBufferCapacity = 1)
 
     /** The cached frame the last tap saved, compared by identity. See [saveOnce]. */
     private var lastSavedFrame: CachedFrame? = null
 
     /** When the last saved tap landed, on [clock]. See [saveOnce]. */
     private var lastSavedAtMs: Long? = null
-
-    /**
-     * One-shot outcomes of a shutter tap, for the screen to confirm.
-     *
-     * An event per tap rather than a derived signal off [CaptureState.flaggedFrames]: the queue
-     * is a live Room query and its head moves without anyone tapping anything. Verifying or
-     * deleting a sample promotes an older row to the front, and re-entering the screen with a
-     * queue already populated makes a months-old frame the newest thing the screen has seen.
-     * Both used to fire a "Frame captured" confirmation for a frame nobody had just captured.
-     */
-    val events: SharedFlow<CaptureEvent> = _events.asSharedFlow()
-
 
     init {
         // The /health poll runs only while a capture screen is mounted. Gating it on the
@@ -90,7 +84,7 @@ class CaptureViewModel @Inject constructor(
         viewModelScope.launch {
             sessionManager.state.collect { sessionState ->
                 _state.update { current ->
-                    when (sessionState) {
+                    val next = when (sessionState) {
                         SessionState.Idle -> current.copy(
                             activeSessionId = null,
                             activeSessionLabel = null,
@@ -100,13 +94,37 @@ class CaptureViewModel @Inject constructor(
                             activeSessionLabel = sessionState.session.label,
                         )
                     }
+                    // A photo belongs to the smear it was taken in: never carry it across. The
+                    // store re-emits for the new session and sets the next one, if any.
+                    if (next.activeSessionId != current.activeSessionId) {
+                        next.copy(reviewPhoto = null)
+                    } else {
+                        next
+                    }
                 }
+                (sessionState as? SessionState.Active)?.session?.sessionId?.let(::releaseOtherSessions)
             }
         }
 
         viewModelScope.launch {
             flaggedFrameStore.state.collect { frames ->
-                _state.update { it.copy(flaggedFrames = frames) }
+                val (awaiting, reviewable) = frames.partition {
+                    it.inferenceState == InferenceState.AWAITING_REVIEW
+                }
+                // Oldest first, so photos are checked in the order they were taken.
+                val next = awaiting.minWithOrNull(compareBy<FlaggedFrame> { it.capturedAt }.thenBy { it.sampleId })
+                _state.update { current ->
+                    current.copy(
+                        // The badge and thumbnail count frames to verify; a photo not yet kept
+                        // is not one.
+                        flaggedFrames = reviewable,
+                        reviewPhoto = next?.let { frame ->
+                            // Same id: keep the bytes already shown, so a re-read cannot flicker.
+                            current.reviewPhoto?.takeIf { it.sampleId == frame.sampleId }
+                                ?: CapturedPhoto(frame.sampleId, frame.jpegBytes)
+                        },
+                    )
+                }
             }
         }
 
@@ -122,20 +140,37 @@ class CaptureViewModel @Inject constructor(
 
 
     /**
-     * Opens the sample a capture confirmation is about, looked up by the id that tap returned.
-     *
-     * By id, not by position: the confirmation stays on screen for a couple of seconds and the
-     * queue keeps moving underneath it. A row that has already left the flagged set — verified
-     * or deleted from elsewhere in that window — simply has nothing to open, which is why this
-     * is a lookup that can miss rather than an index.
+     * Keeps the photo under review: it leaves review and joins the background inference queue.
+     * The store then re-emits and the screen returns to the camera, or shows the next photo
+     * waiting. A second tap on the same photo finds it already kept and changes nothing.
      */
-    fun onCapturedFrameToastTap(sampleId: String) {
-        val frame = _state.value.flaggedFrames.firstOrNull { it.sampleId == sampleId } ?: return
-        _state.update { it.copy(verificationTarget = frame) }
+    fun onKeep() {
+        val photo = _state.value.reviewPhoto ?: return
+        viewModelScope.launch {
+            keepCapturedFrame(photo.sampleId).onFailure { throwable ->
+                _state.update { it.copy(errorMessage = throwable.message ?: "Could not keep the photo.") }
+            }
+        }
     }
 
-    fun onVerificationDismissed() {
-        _state.update { it.copy(verificationTarget = null) }
+    /**
+     * Deletes the photo under review, after the screen's confirm dialog. It was never queued, so
+     * no model sees it and nothing syncs. Goes through [DeleteQueueItemsUseCase], which
+     * hard-deletes an unverified frame. On failure the photo stays under review and the error is
+     * shown.
+     */
+    fun onRetakeConfirmed() {
+        val photo = _state.value.reviewPhoto ?: return
+        viewModelScope.launch {
+            deleteQueueItems(setOf(photo.sampleId)).onFailure { throwable ->
+                _state.update { it.copy(errorMessage = throwable.message ?: "Could not delete the photo.") }
+            }
+        }
+    }
+
+    /** Keeps photos left awaiting review in any session other than [activeSessionId]. */
+    private fun releaseOtherSessions(activeSessionId: String) {
+        viewModelScope.launch { releaseAwaitingCaptures(activeSessionId) }
     }
 
     /**
@@ -179,16 +214,20 @@ class CaptureViewModel @Inject constructor(
     private fun saveOnce(sessionId: String, cached: CachedFrame) {
         val tappedAtMs = clock.elapsedRealtimeMs()
         val inCooldown = lastSavedAtMs?.let { tappedAtMs - it < CAPTURE_COOLDOWN_MS } == true
-        if (cached === lastSavedFrame || inCooldown) return
+        // One photo at a time: the review covers the shutter, and a tap that still lands (a
+        // hardware key, TalkBack) must not stack a second photo behind the first (14zcqnu1eg2).
+        val underReview = _state.value.reviewPhoto != null
+        if (cached === lastSavedFrame || inCooldown || underReview) return
         lastSavedFrame = cached
         lastSavedAtMs = tappedAtMs
         viewModelScope.launch {
             _state.update { it.copy(errorMessage = null) }
             // The save takes milliseconds, so the screen no longer locks around it. It must
             // still finish if the medtech leaves in those milliseconds: a cancelled save would
-            // drop a frame they saw the shutter take. Only the confirmation is skipped then.
+            // drop a frame they saw the shutter take.
+            // Success needs nothing here: the saved row is awaiting review, and the store's
+            // re-emission puts it under review.
             withContext(NonCancellable) { captureFieldUseCase(sessionId, cached.jpegBytes) }
-                .onSuccess { outcome -> _events.emit(CaptureEvent.FrameCaptured(outcome)) }
                 .onFailure { throwable ->
                     // Nothing was saved, so the same frame may be tried again, at once.
                     if (lastSavedFrame === cached) {
@@ -255,13 +294,15 @@ class CaptureViewModel @Inject constructor(
  *   the top app bar / REC badge area for orientation.
  * @property errorMessage transient error surfaced as a toast, then cleared via
  *   [CaptureViewModel.clearErrorMessage].
- * @property flaggedFrames mirror of [FlaggedFrameStore.state].
+ * @property flaggedFrames frames in the active session waiting to be verified: the store's frames
+ *   minus any photo not yet kept.
  * @property isConnectionLost latched true when [NetworkMonitor] reports
  *   `Disconnected`. NOT auto-cleared on reconnect — only [resumeConnection]
  *   success clears it.
  * @property isProbingConnection true while [resumeConnection] is awaiting a
  *   `/health` probe.
- * @property verificationTarget the frame currently being verified.
+ * @property reviewPhoto the oldest photo in the active session awaiting keep or retake, shown over
+ *   the camera until the medtech answers. Null when nothing is waiting.
  */
 data class CaptureState(
     val activeSessionId: String? = null,
@@ -270,25 +311,20 @@ data class CaptureState(
     val flaggedFrames: List<FlaggedFrame> = emptyList(),
     val isConnectionLost: Boolean = false,
     val isProbingConnection: Boolean = false,
-    val verificationTarget: FlaggedFrame? = null,
+    val reviewPhoto: CapturedPhoto? = null,
 )
 
 /**
- * A one-shot outcome of a shutter tap.
+ * A photo a shutter tap saved, shown for keep or retake.
  *
- * Separate from [CaptureState] because a confirmation is an event, not a condition: it happens
- * once, to the medtech who tapped, and re-reading it later would be re-announcing it.
+ * Equality is by [sampleId] alone, like [FlaggedFrame]: array equality is by reference, so
+ * comparing the bytes would make a photo unequal to itself. The id is the row's primary key.
  */
-sealed interface CaptureEvent {
+data class CapturedPhoto(val sampleId: String, val jpegBytes: ByteArray) {
+    override fun equals(other: Any?): Boolean =
+        this === other || (other is CapturedPhoto && sampleId == other.sampleId)
 
-    /**
-     * The tap landed and a row was written.
-     *
-     * Fired for **every** successful capture, including the two that look like nothing happened:
-     * a field the model read and found clean, and a field recorded while the inference container
-     * was unreachable. Both are real results. Without a confirmation the medtech reads silence as
-     * a missed tap and captures the same field again, which is how a smear ends up with duplicate
-     * fields and an inflated count.
-     */
-    data class FrameCaptured(val outcome: CaptureOutcome) : CaptureEvent
+    override fun hashCode(): Int = sampleId.hashCode()
+
+    override fun toString(): String = "CapturedPhoto(sampleId=$sampleId)"
 }

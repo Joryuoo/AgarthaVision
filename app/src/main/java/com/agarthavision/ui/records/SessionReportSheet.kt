@@ -286,6 +286,8 @@ internal fun SessionReportSheetContent(
                 ReportOptionsSection(
                     includeImages = state.config.includeSampleImages,
                     onIncludeImagesChange = { onConfigChange(state.config.copy(includeSampleImages = it)) },
+                    includeCitLogo = state.config.includeCitLogo,
+                    onIncludeCitLogoChange = { onConfigChange(state.config.copy(includeCitLogo = it)) },
                     patientNameOption = state.config.patientNameOption,
                     onPatientNameOptionChange = { onConfigChange(state.config.copy(patientNameOption = it)) },
                     patientNamePreview = patientNamePreview,

@@ -222,7 +222,9 @@ counting rule does not move the Home tiles, and vice versa.
 invisible on a device that has never signed in. Also: there is no `ImageCapture` use case —
 the shutter reads a cached JPEG from the analysis stream (`ui/capture/CaptureViewModel.kt::onCapture`),
 so anything that stops populating `FrameSampler.latestFrame` breaks capture without touching
-capture code.
+capture code. And a new capture is `awaiting_review`, which the inference queue skips: anything
+that saves a frame without a way to keep it (`KeepCapturedFrameUseCase`) leaves it unread
+forever (14zcqnu1eg2).
 
 **The other one:** that cache is process-scoped and is **never reset**, so it routinely holds a
 frame from a previous session or a previous camera binding. What keeps it safe is the freshness

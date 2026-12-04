@@ -13,9 +13,15 @@ import org.robolectric.annotation.Implements
  */
 @Implements(PdfDocument::class)
 class ShadowPdfDocument {
+    companion object {
+        /** Captures the renderer's completed canvas when a test needs to inspect its pixels. */
+        var onPageFinished: ((Bitmap) -> Unit)? = null
+    }
+
     private val pages = mutableListOf<PdfDocument.PageInfo>()
     private var isClosed = false
     private var currentPage: PdfDocument.Page? = null
+    private var currentPageBitmap: Bitmap? = null
 
     @Implementation
     fun __constructor__() {
@@ -26,6 +32,7 @@ class ShadowPdfDocument {
     fun startPage(pageInfo: PdfDocument.PageInfo): PdfDocument.Page {
         check(!isClosed) { "document is closed!" }
         val bitmap = Bitmap.createBitmap(pageInfo.pageWidth, pageInfo.pageHeight, Bitmap.Config.ARGB_8888)
+        currentPageBitmap = bitmap
         val canvas = Canvas(bitmap)
         val twoArgConstructor = PdfDocument.Page::class.java.declaredConstructors
             .firstOrNull { it.parameterTypes.size == 2 }
@@ -51,6 +58,8 @@ class ShadowPdfDocument {
     fun finishPage(page: PdfDocument.Page) {
         pages.add(page.info)
         currentPage = null
+        onPageFinished?.invoke(checkNotNull(currentPageBitmap))
+        currentPageBitmap = null
     }
 
     @Implementation

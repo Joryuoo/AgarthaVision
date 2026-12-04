@@ -59,10 +59,6 @@ internal object VerifyTestTags {
     /** The layer that swallows input over the sheet while a save is in flight. */
     const val SAVING_INPUT_BLOCKER = "saving_input_blocker"
 
-    /** Discard-changes confirmation dialog when leaving/discarding unsaved edits. */
-    const val DISCARD_CHANGES_CONFIRM = "discard_changes_confirm"
-    const val DISCARD_CHANGES_DISMISS = "discard_changes_dismiss"
-
     /** Custom-species dialog opened by [SPECIES_CHIP_OTHER]. */
     const val CUSTOM_SPECIES_FIELD = "custom_species_field"
     const val CUSTOM_SPECIES_SAVE = "custom_species_save"
@@ -81,6 +77,15 @@ internal object VerifyTestTags {
 
     /** 1-tap rejection button ("Not an egg") for an unanswered detection (14zcqntx3un). */
     const val REJECT_DETECTION = "reject_detection"
+
+    /** Outer card for the currently selected detection. */
+    const val CURRENT_DETECTION_CARD = "current_detection_card"
+
+    /** Status pill showing whether the current detection needs an answer or is answered (14zcqntz9jj). */
+    const val DETECTION_STATUS_BADGE = "detection_status_badge"
+
+    /** AI species suggestion text on the unanswered detection card. */
+    const val DETECTION_SUGGESTED_SPECIES = "detection_suggested_species"
 
     /** Quick action to choose a different species from the unanswered card. */
     const val CHANGE_SPECIES = "change_species"

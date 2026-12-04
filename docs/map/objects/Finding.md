@@ -1,8 +1,8 @@
 ---
 type: object
 status: verified
-verified: 2026-11-05
-commit: 2cc16989
+verified: 2026-12-03
+commit: 8ba272d4
 entity: app/src/main/java/com/agarthavision/data/local/entity/SampleSpeciesFindingEntity.kt
 ---
 

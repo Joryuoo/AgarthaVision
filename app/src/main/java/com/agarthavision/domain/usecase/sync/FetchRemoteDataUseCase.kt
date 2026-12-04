@@ -34,6 +34,7 @@ import com.agarthavision.domain.model.SessionSyncStatus
 import com.agarthavision.domain.repository.AuthRepository
 import com.google.gson.Gson
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 
 /**
  * Outcome of a [FetchRemoteDataUseCase] pass.
@@ -187,6 +188,14 @@ class FetchRemoteDataUseCase @Inject constructor(
         // not a record, and must not hold the badge at NOT_YET_SYNCED.
         runCatching { pullColleagues(userId) }
             .onFailure { error -> Logger.w(TAG, "Fetch colleague names failed", error) }
+
+        // Own profile name & active laboratory branding, so manual "Sync now" picks up
+        // console profile edits without waiting for a background SyncWorker pass.
+        runCatching { authRepository.refreshProfileAndBranding() }
+            .onFailure { error ->
+                if (error is CancellationException) throw error
+                Logger.w(TAG, "Refresh profile and branding failed", error)
+            }
 
         // Frames last: every one of them hangs off a sample row, so there is nothing to cache
         // until the rows are down. It never throws — an unreachable object is counted, not

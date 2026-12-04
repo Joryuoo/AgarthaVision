@@ -66,6 +66,7 @@ class ReportPdfBuilder @Inject constructor(
             includeSampleImages = config.includeSampleImages,
             totalPages = totalPages,
             verificationUrl = verificationUrl,
+            includeCitLogo = config.includeCitLogo,
         )
         return ReportPdfDocument(
             header = header,

@@ -2,6 +2,7 @@ package com.agarthavision.domain.usecase.records
 
 import com.agarthavision.domain.model.Detection
 import com.agarthavision.domain.model.DetectionVerdict
+import com.agarthavision.domain.model.LocalIdentity
 import com.agarthavision.domain.model.Patient
 import com.agarthavision.domain.model.PatientNameOption
 import com.agarthavision.domain.model.Sample
@@ -333,5 +334,55 @@ class ReportOrganizationUtilsTest {
             defaultSessionLabel = null,
         )
         assertEquals("sess-3", appendixNoDefault[0].sessionLabel)
+    }
+
+    // --- resolveGeneratedByName tests ---
+
+    @Test
+    fun `resolveGeneratedByName returns trimmed displayName when real name is present`() {
+        val identity = LocalIdentity(
+            userId = "user-1",
+            email = "medtech@example.com",
+            displayName = "  Dr. Reyes  ",
+        )
+        assertEquals("Dr. Reyes", resolveGeneratedByName("user-1", identity))
+    }
+
+    @Test
+    fun `resolveGeneratedByName falls back to trimmed email when name is missing, blank, or placeholder`() {
+        val candidates = listOf(
+            LocalIdentity(userId = "user-1", email = " medtech@example.com "),
+            LocalIdentity(userId = "user-1", email = "medtech@example.com", displayName = null),
+            LocalIdentity(userId = "user-1", email = "medtech@example.com", displayName = "   "),
+            LocalIdentity(
+                userId = "user-1",
+                email = "medtech@example.com",
+                displayName = LocalIdentity.PENDING_PROFILE_PLACEHOLDER,
+            ),
+            LocalIdentity(
+                userId = "user-1",
+                email = "medtech@example.com",
+                displayName = " pending profile setup ",
+            ),
+        )
+        for (identity in candidates) {
+            assertEquals("medtech@example.com", resolveGeneratedByName("user-1", identity))
+        }
+    }
+
+    @Test
+    fun `resolveGeneratedByName falls back to userId when identity is null or email is blank`() {
+        assertEquals("user-1", resolveGeneratedByName("user-1", null))
+        assertEquals(
+            "user-1",
+            resolveGeneratedByName(
+                "user-1",
+                LocalIdentity(
+                    userId = "user-1",
+                    email = "   ",
+                    displayName = LocalIdentity.PENDING_PROFILE_PLACEHOLDER,
+                ),
+            ),
+        )
     }
 }
